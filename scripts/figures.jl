@@ -1,5 +1,5 @@
 using DrWatson
-@quickactivate "unified-synaptic-scaling"
+@quickactivate "AggregateScaling"
 
 using Statistics
 using LaTeXStrings
@@ -50,6 +50,7 @@ function analyticalΣ(τ_e, τ_a, τ_z, sigma_I; yT=1., I_0=1., u_max=100.)
     a22 = -1. / τ_a
     a23 = (yT / I_0) * I_0 * sigma_I / τ_a
     a33 = -1. / τ_z
+    # Δ   = (u_max * I_0 - yT) / (τ_e * τ_a * u_max * yT)
     Δ   = (u_max - (yT / I_0)) / (τ_e * τ_a * u_max * yT)
     A   = 1. / (τ_z * τ_a) + 1. / τ_z^2 + Δ
     Σ_yy = a23^2 * a33 / (A * a22)
@@ -57,7 +58,36 @@ function analyticalΣ(τ_e, τ_a, τ_z, sigma_I; yT=1., I_0=1., u_max=100.)
     return Σ_yy, Σ_uu
 end
 
+function brokenAxis!(fig, ax_top, ax_bottom; plt_angle=pi/8, linelength=30)
+    hidexdecorations!(ax_top, grid=false)
+    ax_top.bottomspinevisible = false; ax_bottom.topspinevisible = false
+    linkxaxes!(ax_top, ax_bottom)
+
+    segments = lift(
+            @lift($(ax_top.yaxis.attributes.endpoints)[1]),
+            @lift($(ax_bottom.yaxis.attributes.endpoints)[2]),
+            @lift($(ax_top.elements[:yoppositeline][1])[1]),
+            @lift($(ax_bottom.elements[:yoppositeline][1])[2]),
+        ) do p1, p2, p3, p4
+        ps = Point2f[p1, p2, p3, p4]
+
+        map(ps) do p
+            a = p + Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
+            b = p - Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
+            (a, b)
+        end
+    end
+
+    linesegments!(fig.scene, segments, color=:black)
+end
+
 sigmaI_N(N; sigma_x=1., sigma_w=1.) = sqrt(log1p((exp(sigma_x^2 + sigma_w^2) - 1.) / N))
+
+# Whisker tops per timepoint, pooling both conditions (no outliers shown)
+whiskTop(v; bx_range=1.5) = begin
+    q1, q3 = quantile(v, .25), quantile(v, .75)
+    maximum(v[v .<= q3 + bx_range*(q3 - q1)])
+end
 
 # Define color-palette
 colorgrad = ColorScheme([RGB(180/255, 70/255, 180/255),
@@ -88,25 +118,86 @@ RGB(197/255, 73/255, 84/255)]);
 
 cm50 = colorschemes[:managua50];
 
+
 ####################################################################
 ####################################################################
 ####################################################################
-# _____________ --- Figure 1 (analytical model) --- ______________ #
+# _______________ --- Figure 1 (illustrations) --- _______________ #
 ####################################################################
 ####################################################################
 ####################################################################
 function makeFigure1()
-    fig = Figure(size=(4000, 3200), figure_padding=50)
+    fig = Figure(size=(3000, 3400), figure_padding=50)
 
-    g_model = fig[1:13, 1:12] = GridLayout()
-    g_bifur = fig[1:8, 13:18] = GridLayout()
-    g_phase = fig[1:8, 19:26] = GridLayout()
+    g_illus = fig[1:5, 1] = GridLayout()
+    g_model = fig[6:9, 1] = GridLayout()
     
-    g_resp = fig[9:15, 13:26] = GridLayout()
+    # Define text size parameters
+    subplotlabelsize = 78
 
-    g_var_y = fig[14:22,  1:12] = GridLayout()
-    g_var_z = fig[16:22, 13:20] = GridLayout()
-    g_largeN = fig[16:22, 21:26] = GridLayout()
+    ############################################### 
+    ### 1.a. Model illustration 
+    ###############################################
+    img_illus = load(assetpath(joinpath(datadir(), "model_illustration/figure_1A.png")))
+
+    ax_illus = Axis(g_illus[1, 1], aspect=DataAspect(),
+                xautolimitmargin = (0, 0), yautolimitmargin = (0, 0))
+    image!(ax_illus, rotr90(img_illus))
+
+    hidespines!(ax_illus)
+    hidedecorations!(ax_illus)
+
+    ############################################### 
+    ### 1.a. Model processes 
+    ###############################################
+    img_model = load(assetpath(joinpath(datadir(), "model_illustration/figure_1B.png")))
+
+    ax_model = Axis(g_model[1, 1], aspect=DataAspect(),
+                xautolimitmargin = (0, 0),
+                yautolimitmargin = (0, 0))
+    image!(ax_model, rotr90(img_model))
+
+    hidespines!(ax_model)
+    hidedecorations!(ax_model)
+
+    ###########################################################################
+    # Add subplot labels
+    Label(g_illus[1, 1, TopLeft()], L"\textbf{a}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 50, 5, 0),
+        halign=:right)
+    #
+    Label(g_model[1, 1, TopLeft()], L"\textbf{b}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 50, 5, 0),
+            halign=:right)
+    #
+    rowgap!(fig.layout, 5, Relative(0.07))
+
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("figure_1.png")), fig)
+end
+
+####################################################################
+####################################################################
+####################################################################
+# _____________ --- Figure 2 (analytical model) --- ______________ #
+####################################################################
+####################################################################
+####################################################################
+function makeFigure2()
+    fig = Figure(size=(4000, 2600), figure_padding=50)
+
+    g_bifur = fig[1:6, 1:7] = GridLayout()
+    g_phase = fig[1:6, 8:16] = GridLayout()
+    g_resp = fig[1:6, 17:24] = GridLayout()
+
+    g_var_y = fig[7:12,  1:10] = GridLayout()
+    g_var_z = fig[7:12, 12:18] = GridLayout()
+    g_largeN = fig[7:12, 19:24] = GridLayout()
     
     # Define text size parameters
     labelsize = 82
@@ -125,25 +216,8 @@ function makeFigure1()
     arrowsize = 35.
     density = .68
 
-    ############################################### 
-    ### 1.a. Model illustration 
     ###############################################
-    img_model = load(assetpath(joinpath(datadir(), "model_illustration/model_illustration.png")))
-
-    # img_width = 750
-    # img_height = 840
-
-    ax_model = Axis(g_model[1, 1], aspect=DataAspect(),
-                # padding=0,
-                xautolimitmargin = (0, 0),
-                yautolimitmargin = (0, 0))
-    image!(ax_model, rotr90(img_model))
-
-    hidespines!(ax_model)
-    hidedecorations!(ax_model)
-
-    ###############################################
-    ### 1.c. Bifurcation plot 
+    ### 1.a. Bifurcation plot 
     ###############################################
     # Parameters
     yT = 1.
@@ -165,15 +239,12 @@ function makeFigure1()
     #
     heatmap!(ax_bifur, x_vals, τ_ratio, Z, colormap=[(colorgrad[3], .55), (cm50[3], .9)], colorrange=(0,1), nan_color=(:gray20, 0.2))
     lines!(ax_bifur, x_vals, boundary; color=(colorgrad[10], 1.), linewidth=linewidth*2)
-    lines!(ax_bifur, x_vals, boundary .+ .2; color=:black, linewidth=linewidth/3)
-    lines!(ax_bifur, x_vals, boundary .- .2; color=:black, linewidth=linewidth/3)
     text!(ax_bifur, 1.8, 2., text=L"\text{oscillatory}", align=(:left,:center), color=:black, fontsize=textsize, rotation=π/6)
     text!(ax_bifur, .7, 7, text=L"\text{monotonic}", align=(:left,:center), color=:black, fontsize=textsize, rotation=π/6)
-    # text!(ax_bifur, 2.9, 8, text=L"\tau_\rho^\ast", align=(:left,:center), color=:black, fontsize=textsize)
     text!(ax_bifur, .3, 1.5, text=L"\text{failed homeostasis}", align=(:left,:center), color=:black, fontsize=textsize, rotation=π/2)
 
     ###############################################
-    ### 1.d. Phase plane analysis
+    ### 1.b. Phase plane analysis
     ###############################################
     f(x, y, P::Scaling) = Point2f(
         (1 - x / P.w_max) * (1 - y/P.y_tar) / P.tau_s, 
@@ -229,15 +300,15 @@ function makeFigure1()
 
     Colorbar(g_phase[1, 2:8], colormap=cgrad(:copper, rev=true),
             width=Relative(.7), vertical=false,
-            ticks=([0, 1], [L"\text{weak}", L"\text{strong}"]),
-            label=L"\text{derivative strength}", size=colorbarsize,
+            ticks=([0, 1], [L"\text{slow}", L"\text{fast}"]),
+            label=L"\text{speed along trajectory}", size=colorbarsize,
             labelsize=colorbarlabelsize, labelpadding=-20,
             ticklabelsize=colorbarticklabelsize)
     #
     linkxaxes!(ax_osc, ax_stb)
     hidexdecorations!(ax_osc, grid=false, ticks=false, label=true, ticklabels=true)
 
-    for (i, (label, color)) in enumerate(zip([L"\tau_\rho \, < \, \tau_\rho^{\ast}", L"\tau_\rho \, > \, \tau_\rho^{\ast}"], [(cm50[3], .9), (colorgrad[3], .55)]))
+    for (i, (label, color)) in enumerate(zip([L"\text{oscillatory}", L"\text{monotonic}"], [(cm50[3], .9), (colorgrad[3], .55)]))
         Box(g_phase[i+1, 8], color=color)
         Label(g_phase[i+1, 8], label, rotation=pi/2, tellheight=false, fontsize=textsize)
     end
@@ -246,10 +317,10 @@ function makeFigure1()
     Label(g_phase[:, 1], L"\text{activity sensor, } y",
         rotation=0.5*π,
         fontsize=labelsize,
-        padding = (0, 0, 5, 0))
+        padding = (-50, 0, 5, 0))
     #
     ###############################################
-    ### 1.e. Responses for varying inputs 
+    ### 1.c. Responses for varying inputs 
     ###############################################
     function sys!(du, u, p, t)
         w, y = u
@@ -263,46 +334,76 @@ function makeFigure1()
     wmax = 2.
     u0 = [1., 1.]
     tspan = (0.0, 25.0)
-    x_vals = [.75, 1.5]
+    x_vals = [1.5, 0.75]
     τe_values = [.5, 1., 4., 6.]
     colors = [(cm50[8], .8), (colorgrad[3], .7)]
     lstyles = [:solid, (:dash, :dense), (:dashdot, :dense), :dot]
 
-    ax_resp = Axis(g_resp[1, 1],
+    ax_resp_top = Axis(g_resp[2, 2],
         xlabel=L"\text{time, } t", xlabelsize=labelsize,
-        ylabel=L"\text{activity sensor, } y", ylabelsize=labelsize,
         xticks=([0, 5, 10, 15, 20], [L"0", L"5", L"10", L"15", L"20"]), xticklabelsize=ticklabelsize,
-        yticks=([0.8, 1., 1.2, 1.4], [L"0.8", L"1", L"1.2", L"1.4"]), yticklabelsize=ticklabelsize,
-        limits=(0., 16., 0.7, 1.47))
+        yticks=([1., 1.2, 1.4], [L"1", L"1.2", L"1.4"]), yticklabelsize=ticklabelsize,
+        limits=(0., 16., 0.9, 1.47))
     #
-    hlines!(ax_resp, [yT], color=:gray, linestyle=(:dash, :loose), linewidth=linewidth/2, label=L"y_T")
-    for (x, color) in zip(x_vals, colors)
-        for (τe, lstyle) in zip(τe_values, lstyles)
-            p = (τe, τa, x, yT, wmax)
-            prob = ODEProblem(sys!, u0, tspan, p)
-            sol = solve(prob, Tsit5(); saveat=0.1)
-            if x == x_vals[1] && τe == τe_values[2] || x == x_vals[2] && τe == τe_values[3]
-                lines!(ax_resp, sol.t, sol[2, :], color=(colorgrad[10], 1.), linewidth=linewidth*1.2, linestyle=:solid, label=L"\tau_\rho^\ast")
-            end
-            lines!(ax_resp, sol.t, sol[2, :], color=color, linewidth=linewidth, linestyle=lstyle)
+    hlines!(ax_resp_top, [yT], color=:gray, linestyle=(:dash, :loose), linewidth=linewidth/2)
+    for (τe, lstyle) in zip(τe_values, lstyles)
+        p = (τe, τa, x_vals[1], yT, wmax)
+        prob = ODEProblem(sys!, u0, tspan, p)
+        sol = solve(prob, Tsit5(); saveat=0.1)
+        if τe == τe_values[1] || τe == τe_values[2]
+            lines!(ax_resp_top, sol.t, sol[2, :], color=colors[1], linewidth=linewidth, linestyle=lstyle)
+        elseif τe == τe_values[3]
+            lines!(ax_resp_top, sol.t, sol[2, :], color=(colorgrad[10], 1.), linewidth=linewidth*1.2, linestyle=lstyle)
+        else
+            lines!(ax_resp_top, sol.t, sol[2, :], color=colors[2], linewidth=linewidth, linestyle=lstyle)
         end
     end
-    axislegend(ax_resp, position=:rb, labelsize=legendlabelsize, patchsize=(linewidth*5, linewidth*5), merge=true, framevisible=false)
-    gr_colors = [MarkerElement(marker=:circle, markersize=markersize, color=color) for color in colors]
+    text!(ax_resp_top, 11.3, 1.35, text=L"I_0 / y_T = %$(x_vals[1])", align=(:left, :center), color=:black, fontsize=textsize)
+
+    ax_resp_bottom = Axis(g_resp[3, 2],
+        xlabel=L"\text{time, } t", xlabelsize=labelsize,
+        xticks=([0, 5, 10, 15, 20], [L"0", L"5", L"10", L"15", L"20"]), xticklabelsize=ticklabelsize,
+        yticks=([0.8, 0.9, 1.], [L"0.8", L"0.9", L"1"]), yticklabelsize=ticklabelsize,
+        limits=(0., 16., 0.75, 1.04))
+    #
+    hlines!(ax_resp_bottom, [yT], color=:gray, linestyle=(:dash, :loose), linewidth=linewidth/2)
+    for (τe, lstyle) in zip(τe_values, lstyles)
+        p = (τe, τa, x_vals[2], yT, wmax)
+        prob = ODEProblem(sys!, u0, tspan, p)
+        sol = solve(prob, Tsit5(); saveat=0.1)
+        if τe == τe_values[1]
+            lines!(ax_resp_bottom, sol.t, sol[2, :], color=colors[1], linewidth=linewidth, linestyle=lstyle)
+        elseif τe == τe_values[2]
+            lines!(ax_resp_bottom, sol.t, sol[2, :], color=(colorgrad[10], 1.), linewidth=linewidth, linestyle=lstyle)
+        else
+            lines!(ax_resp_bottom, sol.t, sol[2, :], color=colors[2], linewidth=linewidth, linestyle=lstyle)
+        end
+    end
+    text!(ax_resp_bottom, 10.8, 0.8, text=L"I_0 / y_T = %$(x_vals[2])", align=(:left, :center), color=:black, fontsize=textsize)
+
+    linkxaxes!(ax_resp_top, ax_resp_bottom)
+    hidexdecorations!(ax_resp_top, grid=false, ticks=false, label=true, ticklabels=true)
+
+    Label(g_resp[2:3, 1], L"\text{activity sensor, } y",
+        rotation=0.5*π,
+        fontsize=labelsize,
+        padding = (-150, 0, 5, 0))
+    #
+
     gr_linest = [LineElement(linewidth=linewidth, linestyle=lstyle, color=:gray) for lstyle in lstyles]
     Legend(g_resp[1, 2],
-        [gr_colors, gr_linest],
-        [[L"%$(x)" for x in x_vals], [L"%$(τe)" for τe in τe_values]],
-        [L"\mathbf{I_0 / y_T}", L"\mathbf{\tau_\rho / \tau_y}"],
-        orientation=:horizontal,
+        [gr_linest],
+        [[L"%$(τe)" for τe in τe_values]],
+        [L"\mathbf{\tau_\rho / \tau_y}"],
+        orientation=:vertical, padding=(0, 0, 0, -120), framevisible=false,
         labelsize=legendlabelsize, titlesize=legendlabelsize,
         patchsize=(linewidth*8, linewidth*8), nbanks=5,
         titleposition=:top, tellheight=false, tellwidth=false, groupgap=30
     )
-    colsize!(g_resp, 1, Relative(0.75))
+    rowsize!(g_resp, 1, Relative(0.05))
 
     ###############################################
-    ### 1.f. Σ_yy and Σ_uu vs τ_e for varying τ_a 
+    ### 1.d. Σ_yy and Σ_uu vs τ_e for varying τ_a 
     ###############################################
     τz = 1.
     sigma_I = .0167     # This if from the normalised FW-approximation (Fig. 1b)
@@ -326,7 +427,7 @@ function makeFigure1()
     
     ax_var_u = Axis(g_var_y[2, 1], xscale=log10,
                 xlabel=L"\tau_\rho", xlabelsize=labelsize,
-                ylabel=L"\Sigma_{uu} \times 10^{-4}", ylabelsize=labelsize,
+                ylabel=L"\Sigma_{\rho \rho} \times 10^{-4}", ylabelsize=labelsize,
                 xticks=([10^(-1), 10^0, 10^1, 10^2], [L"10^{-1}", L"10^0", L"10^1", L"10^2"]), xticklabelsize=ticklabelsize,
                 yticks=([.0004, .0008, .0012], [L"4", L"8", L"12"]), yticklabelsize=ticklabelsize,
                 limits=(.099, 100., .0, .0015))
@@ -350,7 +451,7 @@ function makeFigure1()
     colgap!(g_var_y, 1, Relative(0.05))
 
     ###############################################
-    ### 1.g. non-monotonic U-shape
+    ### 1.e. non-monotonic U-shape
     ###############################################
     τa = 1.
     τe_vals = collect(.1:.1:10.)
@@ -381,7 +482,7 @@ function makeFigure1()
     colgap!(g_var_z, 1, Relative(0.05))
 
     ###############################################
-    ### 1.h. Σs for large N
+    ### 1.f. Σs for large N
     ###############################################
     τe  = 4.
     τa  = 1.
@@ -400,87 +501,71 @@ function makeFigure1()
                 limits=(5., 10000., nothing, nothing))
     #
     lines!(ax_largeN, N_vals, Σ_yy_N, linewidth=linewidth, color=(cm50[20], 1.), label=L"\Sigma_{yy}")
-    lines!(ax_largeN, N_vals, Σ_uu_N, linewidth=linewidth, color=(cm50[35], 1.), label=L"\Sigma_{uu}")
+    lines!(ax_largeN, N_vals, Σ_uu_N, linewidth=linewidth, color=(cm50[35], 1.), label=L"\Sigma_{\rho \rho}")
     lines!(ax_largeN, N_vals, ref_N, linewidth=linewidth, color=:grey60, linestyle=:dash, label=L"\propto 1/N")
     axislegend(ax_largeN, position=:rt, labelsize=ticklabelsize, patchsize=(linewidth*5, linewidth*5), framevisible=false)
     ###########################################################################
     # Add subplot labels
-    Label(g_model[1, 1, TopLeft()], L"\textbf{a}",
-        fontsize=subplotlabelsize,
-        font=:bold,
-        padding=(0, 150, 5, 0),
-        halign=:right)
-    #
-    Label(g_bifur[1, 1, TopLeft()], L"\textbf{b}",
+    Label(g_bifur[1, 1, TopLeft()], L"\textbf{a}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 150, 5, 0),
             halign=:right)
     #
-    Label(g_phase[1, 1, TopLeft()], L"\textbf{c}",
+    Label(g_phase[1, 1, TopLeft()], L"\textbf{b}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 50, 5, 0),
             halign=:right)
     #
-    Label(g_resp[1, 1, TopLeft()], L"\textbf{d}",
+    Label(g_resp[1, 1, TopLeft()], L"\textbf{c}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 150, 5, 0),
             halign=:right)
     #
-    Label(g_var_y[1, 1, TopLeft()], L"\textbf{e}",
+    Label(g_var_y[1, 1, TopLeft()], L"\textbf{d}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 150, 5, 0),
             halign=:right)
     #
-    Label(g_var_z[1, 1, TopLeft()], L"\textbf{f}",
+    Label(g_var_z[1, 1, TopLeft()], L"\textbf{e}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 150, 5, 0),
             halign=:right)
     #
-    Label(g_largeN[1, 1, TopLeft()], L"\textbf{g}",
+    Label(g_largeN[1, 1, TopLeft()], L"\textbf{f}",
             fontsize=subplotlabelsize,
             font=:bold,
             padding=(0, 150, 5, 0),
             halign=:right)
     #
-    rowgap!(fig.layout, 8, Relative(0.02))
-    rowgap!(fig.layout, 13, Relative(0.02))
-    rowgap!(fig.layout, 15, Relative(0.02))
-    colgap!(fig.layout, 18, Relative(0.02))
-    colgap!(fig.layout, 20, Relative(0.02))
-
+    rowgap!(fig.layout, 6, Relative(0.08))
+    colgap!(fig.layout, 7, Relative(0.03))
+    colgap!(fig.layout, 16, Relative(0.04))
+    colgap!(fig.layout, 10, Relative(0.02))
+    colgap!(fig.layout, 18, Relative(0.03))
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("figure_1.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("figure_1.tiff")), img)
+    save(joinpath(save_path, string("figure_2.png")), fig)
 end
 
 
 ####################################################################
 ####################################################################
 ####################################################################
-# _________ --- Figure 2 (Replication and numeric) --- ___________ #
+# _______________ --- Figure 3 (Replication) --- _________________ #
 ####################################################################
 ####################################################################
 ####################################################################
 
-function makeFigure2()
-    fig = Figure(size=(4000, 3200), figure_padding=100)
+function makeFigure3()
+    fig = Figure(size=(2400, 1700), figure_padding=100)
  
-    g_repl = fig[1:9,  1:8] = GridLayout()
-    g_coll = fig[1:5,  9:15] = GridLayout()
-    g_error = fig[1:5, 16:22] = GridLayout()
-    
-    g_meta = fig[10:14,  1:8] = GridLayout()
-
-    g_plast = fig[6:9, 9:15] = GridLayout()
-    g_sust = fig[10:14, 9:15] = GridLayout()
-    g_brief = fig[6:14, 16:22] = GridLayout()
+    g_repl = fig[1:2, 1] = GridLayout()
+    g_coll = fig[1:2, 2] = GridLayout()
 
     # Define text size parameters
     labelsize = 82
@@ -559,9 +644,8 @@ function makeFigure2()
     x_local ./= 3_600_000   # This contains τₑ
     y_local ./= 3_600_000   # This contains τₐ
 
-    fit_params = LsqFit.curve_fit(pwrlaw_offset, y_local, x_local, [0., 1., 0.])
+    fit_params = LsqFit.curve_fit(pwrlaw_offset, y_local, x_local, [1., 1., 0.])
     plo_local_a, plo_local_b, plo_local_c = fit_params.param
-
 
     # --- Bath ---
     N_data_points = count(results_bath .> 0)
@@ -584,15 +668,15 @@ function makeFigure2()
     indx = 1
     for (ii, tai) in enumerate(unique(indices_ta))
         indxs_a = findall(i->i==tai, indices_ta)
-        x_bath[tai] = tas_bath[tai]
-        y_bath[tai] = mean(tes_bath[indices_te[indx:(indx+length(indxs_a)-1)]])
+        x_bath[ii] = tas_bath[tai]
+        y_bath[ii] = mean(tes_bath[indices_te[indx:(indx+length(indxs_a)-1)]])
         indx = indx + length(indxs_a)
     end
 
     x_bath ./= 3_600_000    # This contains τₑ
     y_bath ./= 3_600_000    # This contains τₐ
 
-    fit_params = LsqFit.curve_fit(pwrlaw_offset, y_bath, x_bath, [0., 1., 0.])
+    fit_params = LsqFit.curve_fit(pwrlaw_offset, y_bath, x_bath, [1., 1., 0.])
     plo_bath_a, plo_bath_b, plo_bath_c = fit_params.param
 
     # --- Turrigiano ---
@@ -632,36 +716,34 @@ function makeFigure2()
     ###############################################
     # --- Make the plots
     # --- Ibata et al. (2008) - (somatic TTX)
-    ax_local = Axis(g_repl[1, 1], 
+    ax_local = Axis(g_repl[1, 1],
+            ylabel=L"\tau_y \text{ (h)}", ylabelsize=labelsize, ylabelpadding=70,
             xticks=([.5, 1., 1.5, 2., 2.5], [L"0.5", L"1", L"1.5", L"2", L"2.5"]), xticklabelsize=ticklabelsize, 
             yticks=([3, 6, 9, 12], [L"3", L"6", L"9", L"12"]), yticklabelsize=ticklabelsize,
             xgridvisible=true, ygridvisible=true, limits=(.017, 2.4, 0, 11.))
     #
     heatmap!(ax_local, tes_local ./ 3_600_000., tas_local ./3_600_000., results_local .> 0, colormap=[:white, colors_ttx[1]])
     lines!(ax_local, tes_local ./ 3_600_000, pwrlaw_offset(tes_local ./ 3_600_000, [plo_local_a, plo_local_b, plo_local_c]), linewidth=linewidth, color=:darkblue, label=L"\tau_y = %$(round(plo_local_a, digits=2)) \, \tau_\rho^{%$(round(plo_local_b, digits=2))} %$(round(plo_local_c, digits=2))") #color=(colorgrad[3], 1.),
-    lines!(ax_local, y_local, x_local, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth, label=L"\text{data points}")
-    axislegend(ax_local, position=:rt, labelsize=legendlabelsize, patchlinewidth=linewidth*10, patchsize=(linewidth*8, linewidth*8))
+    lines!(ax_local, y_local, x_local, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth)
+    axislegend(ax_local, position=:rt, labelsize=legendlabelsize, patchlinewidth=0, patchsize=(linewidth*0, linewidth*0), framevisible=false)
     lines!(ax_local, tau_crit(-1:3), -1:3, color=(:darkred, 1.), linestyle=:dash, linewidth=linewidth)
-    text!(ax_local, .2, .1, text=L"\tau_\rho^\ast", fontsize=textsize, color=(:darkred, 1.))
-    text!(ax_local, 2.35, 4.9, text=L"\textit{somatic TTX}", fontsize=textsize*.9, align=(:right, :bottom))
     ###############################################
     # --- Ibata et al. (2008) - (bath TTX)
-    ax_bath = Axis(g_repl[2, 1], 
-            ylabel=L"\tau_y \text{ (h)}", ylabelsize=labelsize,
+    ax_bath = Axis(g_repl[2, 1],
+            ylabel=L"\tau_y \text{ (h)}", ylabelsize=labelsize, ylabelpadding=40,
             xticks=([1., 2., 3., 4., 5., 6.], [L"1", L"2", L"3", L"4", L"5", L"6"]), xticklabelsize=ticklabelsize, 
             yticks=([0, 10, 20], [L"0", L"10", L"20"]), yticklabelsize=ticklabelsize,
             xgridvisible=true, ygridvisible=true, limits=(.017, 5.9, 0, 23.))
     #
     heatmap!(ax_bath, tes_bath ./ 3_600_000., tas_bath ./3_600_000., results_bath .> 0, colormap=[:white, colors_ttx[2]])
     lines!(ax_bath, tes_bath ./ 3_600_000, pwrlaw_offset(tes_bath ./ 3_600_000, [plo_bath_a, plo_bath_b, plo_bath_c]), linewidth=linewidth, color=:darkblue, label=L"\tau_y = %$(round(plo_bath_a, digits=2)) \, \tau_\rho^{%$(round(plo_bath_b, digits=2))} %$(round(plo_bath_c, digits=2))") #color=(colorgrad[3], 1.),
-    lines!(ax_bath, y_bath, x_bath, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth, label=L"\text{data points}")
-    axislegend(ax_bath, position=:rt, labelsize=legendlabelsize, patchlinewidth=linewidth*10, patchsize=(linewidth*8, linewidth*8))
+    lines!(ax_bath, y_bath, x_bath, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth)
+    axislegend(ax_bath, position=:rt, labelsize=legendlabelsize, patchlinewidth=0, patchsize=(linewidth*0, linewidth*0), framevisible=false)
     lines!(ax_bath, tau_crit(-1:7), -1:7, color=(:darkred, 1.), linestyle=:dash, linewidth=linewidth)
-    text!(ax_bath, .3, .2, text=L"\tau_\rho^\ast", fontsize=textsize, color=(:darkred, 1.))
-    text!(ax_bath, 5.75,  10., text=L"\textit{bath TTX}", fontsize=textsize*.9, align=(:right, :bottom))
     ###########################################################################
     # --- Turrigiano et al. (1998)
-    ax_tur = Axis(g_repl[3, 1], 
+    ax_tur = Axis(g_repl[3, 1],
+            ylabel=L"\tau_y \text{ (h)}", ylabelsize=labelsize,
             xlabel=L"\tau_\rho \text{ (h)}", xlabelsize=labelsize,
             xticks=([5, 10, 15, 20], [L"5", L"10", L"15", L"20"]), xticklabelsize=ticklabelsize, 
             yticks=([0, 50, 100, 150], [L"0", L"50", L"100", L"150"]), yticklabelsize=ticklabelsize,
@@ -669,444 +751,51 @@ function makeFigure2()
     #
     heatmap!(ax_tur, tes_tur ./ 3_600_000., tas_tur ./3_600_000., results_tur .> 0, colormap=[:white, colors_ttx[3]])
     lines!(ax_tur, tes_tur ./ 3_600_000, pwrlaw_offset(tes_tur ./ 3_600_000, [plo_tur_a, plo_tur_b, plo_tur_c]), linewidth=linewidth, color=:darkblue, label=L"\tau_y = %$(round(plo_tur_a, digits=1)) \, \tau_\rho^{%$(round(plo_tur_b, digits=2))} %$(round(plo_tur_c, digits=1))") #color=(colorgrad[3], 1.),
-    lines!(ax_tur, y_tur, x_tur, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth, label=L"\text{data points}")
-    axislegend(ax_tur, position=:rt, labelsize=legendlabelsize, patchlinewidth=linewidth*10, patchsize=(linewidth*8, linewidth*8))
+    lines!(ax_tur, y_tur, x_tur, linestyle=(:dash, :loose), color=(colorgrad[7], 1.), linewidth=linewidth)
+    axislegend(ax_tur, position=:rt, labelsize=legendlabelsize, patchlinewidth=0, patchsize=(linewidth*0, linewidth*0), framevisible=false)
     lines!(ax_tur, tau_crit(-1:8), -1:8, color=(:darkred, 1.), linestyle=:dash, linewidth=linewidth)
-    text!(ax_tur, 2., 1.5, text=L"\tau_\rho^\ast", fontsize=textsize, color=(:darkred, 1.))
-    text!(ax_tur, 22.5, 66, text=L"\textit{bath TTX}", fontsize=textsize*.9, align=(:right, :bottom))
-    ###############################################
-    # --- Labels
-    Label(g_repl[1, :, Top()], L"\text{w/ astrocytes}", valign = :bottom,
-        fontsize=textsize,
-        padding = (0, 0, 5, 0))
-    #
-    Label(g_repl[3, :, Top()], L"\text{w/o astrocytes}", valign = :bottom,
-        fontsize=textsize,
-        padding = (0, 0, 5, 0))
-    #
     ###############################################
     ### 1.b. Data-collapse plot 
     ###############################################
     # Collapse data
-    ta_col_local = x_local .+ plo_local_c
-    te_col_local = y_local ./ plo_local_a
+    ta_col_local = (x_local .- plo_local_c) ./ plo_local_a
+    te_col_local = y_local
 
-    ta_col_bath = x_bath .+ plo_bath_c
-    te_col_bath = y_bath ./ plo_bath_a
+    ta_col_bath = (x_bath .- plo_bath_c) ./ plo_bath_a
+    te_col_bath = y_bath
 
-    ta_col_tur = x_tur .+ plo_tur_c
-    te_col_tur = y_tur ./ plo_tur_a
+    ta_col_tur = (x_tur .- plo_tur_c) ./ plo_tur_a
+    te_col_tur = y_tur
 
-    ax_coll = Axis(g_coll[1, 1], aspect=AxisAspect(1.3),
-            xlabel=L"\tau_\rho + k \text{ (h)}", xlabelsize=labelsize,
-            ylabel=L"\tau_y / c \text{ (h}^{-\lambda}\text{)}", ylabelsize=labelsize,
-            xticks=([0, .2, .4, .6, .8], [L"0", L"0.2", L"0.4", L"0.6", L"0.8"]), xticklabelsize=ticklabelsize,
-            yticks=([2., 4., 6., 8., 10], [L"2", L"4", L"6", L"8", L"10"]), yticklabelsize=ticklabelsize,
-            limits=(0, .98, -0.01, 10.2))
+    ax_coll = Axis(g_coll[1, 1],
+            ylabel=L"\tau_\rho \text{ (h)}", xlabelsize=labelsize, xscale=log10,
+            xlabel=L"(\tau_y - k) / c \text{ (h}^{-\lambda}\text{)}", ylabelsize=labelsize, yscale=log10,
+            yticks=([10^(0), 10^(1.0)], [L"10^{0}", L"10^{1}"]), xticklabelsize=ticklabelsize,
+            xticks=([10^(-1), 10^(0)], [L"10^{-1}", L"10^{0}"]), yticklabelsize=ticklabelsize)
     #
-    lines!(ax_coll, te_col_local, ta_col_local, color=colors_ttx[1], linewidth=linewidth, label=L"\text{somatic  (w/ astr.)}")
-    lines!(ax_coll, te_col_bath, ta_col_bath, color=colors_ttx[2], linewidth=linewidth, label=L"\text{bath (w/ astr.)}")
-    lines!(ax_coll, te_col_tur, ta_col_tur, color=colors_ttx[3], linewidth=linewidth, label=L"\text{bath (w/o astr.)}")
-    axislegend(ax_coll, position=:rt, labelsize=legendlabelsize, patchsize=(linewidth*8, linewidth*8))
-    
-    ###############################################
-    ### 1.c. Approximation error
-    ###############################################
-    f_exct(t, τ_s, τ_y, w_max) = (τ_s * w_max * t)/(τ_y * (exp(-t/τ_y) - 1) + t)
-    f_aprx(t, τ_s, τ_y, w_max) = (2 * τ_s * τ_y * w_max)/t + (2 * τ_s * w_max)/3
-    error(t, τ_s, τ_y, w_max) = f_exct(t, τ_s, τ_y, w_max) - f_aprx(t, τ_s, τ_y, w_max)
+    lines!(ax_coll, ta_col_local, te_col_local, color=colors_ttx[1], linewidth=linewidth)
+    lines!(ax_coll, ta_col_bath, te_col_bath, color=colors_ttx[2], linewidth=linewidth)
+    lines!(ax_coll, ta_col_tur, te_col_tur, color=colors_ttx[3], linewidth=linewidth)
 
-    w_max = 2.
-    τ_s = 2.
-    τ_y = 1.
-    dt = .01
-    tspan = 0.:dt:16.1
-
-    error_measure = zeros(length(tspan))
-    for (tti, ttv) in enumerate(tspan[2:end])
-        error_measure[tti+1] = error(ttv, τ_s, τ_y, w_max)
-    end
-    error_measure[isnan.(error_measure)] .= 0
-
-    ax_laurent = Axis(g_error[4:5, 1:5], ylabel=L"\tau_s \text{ (h)}", xlabel=L"\text{time, } t \text{ (h)}", ylabelsize=labelsize, xlabelsize=labelsize,
-                xticks=([0, 3*τ_y, 5, 10, 15], [L"0", L"3\tau_y", L"5", L"10", L"15"]),
-                yticks=([5, 15], [L"5", L"15"]),
-                xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, limits=(0., 16.1, 0.3, 20.3))
-    # Overlay the colored gradients
-    lines!(ax_laurent, tspan, f_exct.(tspan, τ_s, τ_y, w_max), linewidth=linewidth, color=(colorgrad[6], 1.), label=L"\text{exact}")
-    lines!(ax_laurent, tspan, f_aprx.(tspan, τ_s, τ_y, w_max), linewidth=linewidth, color=(colorgrad[4], 1.), label=L"\text{approx}")
-    vlines!(ax_laurent, 3*τ_y, linewidth=linewidth, color=:gray, linestyle=:dash)
-
-    ax_laurent_error = Axis(g_error[4:5, 1:5], ylabel=L"\text{error, }\epsilon \text{ (h)}", ylabelsize=labelsize, ylabelcolor=colorgrad[12],
-                yaxisposition=:right,
-                yticks=([0, .5, 1], [L"0", L"0.5", L"1"]), yticklabelcolor=colorgrad[12],
-                yticklabelsize=ticklabelsize, limits=(0., 16.1, 0., maximum(error_measure)))
-    # The second axis on the right
-    lines!(ax_laurent_error, tspan, error_measure, linewidth=linewidth, linestyle=:dash, label=L"\text{error, }\epsilon \text{ (h)}", color=tspan, colormap=:coolwarm)
-
-    axislegend(ax_laurent, position=(.95, .55), labelsize=legendlabelsize*.95, patchsize=(linewidth*10, linewidth*10), orientation=:horizontal)
-    hidespines!(ax_laurent_error)
-    hidexdecorations!(ax_laurent_error)
-    hideydecorations!(ax_laurent_error, grid=true, ticks=false, label=false, ticklabels=false)
-
-    ###########################################################################
-    # Plot comparing timescale τ_s and its Laurent approximation
-    τ_s = 0.:.1:2.
-    τ_y = 0.:.1:2.
-    tspan = 0.:dt:10.
-
-    z_vals = zeros(length(tspan), length(τ_s), length(τ_y))
-    for (tyi, tyv) in enumerate(τ_y)
-        for (tsi, tsv) in enumerate(τ_s)
-            for (tti, ttv) in enumerate(tspan[2:end])
-                z_vals[tti+1, tsi, tyi] = f_exct.(ttv, tsv, tyv, w_max) .- f_aprx.(ttv, tsv, tyv, w_max)
-            end
-        end
-    end
-
-    ax_epsilon = Axis3(g_error[1:3, 1:5], xlabel=L"\text{time, } t \text{ (h)}", ylabel=L"\tau_\rho \text{ (h)}", zlabel=L"\tau_y \text{ (h)}",
-                ylabelrotation=(3.7/2)*π,
-                zlabelrotation=(1/2)*π,
-                xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, zticklabelsize=ticklabelsize,
-                xticks=([3, 6, 9], [L"3", L"6", L"9"]),
-                yticks=([0, 1, 1.9], [L"0", L"1", L"2"]),
-                zticks=([0, 1, 2], [L"0", L"1", L"2"]),
-                azimuth=-.77*π,
-                xlabelsize=labelsize, ylabelsize=labelsize, zlabelsize=labelsize,
-                xlabeloffset=100, ylabeloffset=100, zlabeloffset=140,
-                limits=(0, 10., 0., 2., 0., 2.))
-    pl = volume!(ax_epsilon, (minimum(tspan), maximum(tspan)), (minimum(τ_s), maximum(τ_s)), (minimum(τ_y), maximum(τ_y)), z_vals, transparency=true, alpha=0.9, inspectable=true, absorption=.5, colormap=:coolwarm)
-    Colorbar(g_error[1:3, 5], pl, label=L"\text{error, }\epsilon \text{ (h)}", height=Relative(.6), labelsize=labelsize, labelrotation=.5*π, ticks=([0, .5, 1], [L"0", L"0.5", L"1"]), ticklabelsize=ticklabelsize, size=colorbarsize, ticklabelcolor=colorgrad[12], labelcolor=colorgrad[12])
-    rowgap!(g_error, 3, Relative(0.25))
-
-    ###############################################
-    ### 1.d. Metaplasticity / BCM theory
-    ###############################################
-    y = 0.:0.01:2.
-    θ = 1.
-    x_val = 1.
-    y_est = [.5, 1., 1.5]
-    y_tar = 1.
-
-    dW = [1 - i/j for i in y_est, j in y_tar] # This represents 1-y/y_tar
-
-    # Bellow dim1 is y and dim2 is y_tar
-    dw = [(x_val * (i - θ) + j) for i in y, j in dW]
-
-    # Define colorgrad to map distance to colors
-    cs = cgrad(:coolwarm, 256, categorical=false);
-    color_per_dw(x) = get(cs, .5 + .5 * tanh(x))
-
-    ax_meta = Axis(g_meta[2, 1], aspect=AxisAspect(1.9),
-            xlabel=L"\text{postsynaptic activity, } y", xlabelsize=labelsize,
-            ylabel=L"\text{effective weight change}", ylabelsize=labelsize,
-            xticks=([0.25, .625, 1., 1.375, 1.75], [L"\text{decreased}", L"\longleftarrow", L"\text{baseline}", L"\longrightarrow", L"\text{increased}"]),
-            yticks=([minimum(tanh.(dw)) * .53, maximum(tanh.(dw)) * .6], [L"\text{LTD}", L"\text{LTP}"]),
-            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, yticklabelrotation=π/2,
-            xminorticks=[1.], xminorticksvisible=true, xminorticksize=5,
-            xticksvisible=false, xticklabelpad=10, xgridvisible=false,
-            yminorticks=[0.], yminorticksvisible=true, yminorticksize=5, yticklabelalign=(:center, :center),
-            yticksvisible=false, yticklabelpad=40, ygridvisible=false, limits=(0., 2., minimum(tanh.(dw)), maximum(tanh.(dw))))
-    lines!(ax_meta, y, tanh.(dw[:, 1]), color=color_per_dw.(dw[:, 1]), linewidth=linewidth)
-    lines!(ax_meta, y, tanh.(dw[:, 2]), color=color_per_dw.(dw[:, 2]), linewidth=linewidth)
-    lines!(ax_meta, y, tanh.(dw[:, 3]), color=color_per_dw.(dw[:, 3]), linewidth=linewidth)
-    hlines!(ax_meta, 0., linestyle=(:dash, 10), color=:black, linewidth=linewidth)
-    vlines!(ax_meta, θ, linestyle=(:dot, 5), color=:gray, linewidth=linewidth)
-    scatter!(ax_meta, y[1:30:end], tanh.(dw[:, 1])[1:30:end], color=color_per_dw.(dw[1:30:end, 1]), marker=:utriangle, markersize=markersize, label=L"\text{upscaling}")
-    scatter!(ax_meta, y[1:30:end], tanh.(dw[:, 2])[1:30:end], color=color_per_dw.(dw[1:30:end, 2]), marker=:circle, markersize=markersize, label=L"\text{homeostatic set-point}")
-    scatter!(ax_meta, y[1:30:end], tanh.(dw[:, 3])[1:30:end], color=color_per_dw.(dw[1:30:end, 3]), marker=:dtriangle, markersize=markersize, label=L"\text{downscaling}")
-    
-    Legend(g_meta[1, 1],
-        [MarkerElement(marker=:utriangle, markersize=markersize, color=:darkgray),
-         MarkerElement(marker=:circle, markersize=markersize, color=:darkgray),
-         MarkerElement(marker=:dtriangle, markersize=markersize, color=:darkgray)],
-        [L"\text{upscaling}", L"\text{homeostatic set-point}", L"\text{downscaling}"],
-        orientation=:horizontal,
-        labelsize=legendlabelsize, titlesize=legendlabelsize,
-        patchsize=(linewidth*8, linewidth*8), nbanks=5,
-        titleposition=:top, tellheight=false, tellwidth=false
-    )
-    rowsize!(g_meta, 1, Relative(0.3))
-    rowgap!(g_meta, 1, Relative(0.05))
-
-    ###############################################
-    ### 2.e. Model comparisson: FR Homeostasis
-    ###############################################
-    data = joinpath(datadir(), "paper", "numeric_stdp_homeostasis")
-
-    ###########################################################################
-    # --- Load model data ---
-    data_folder = joinpath(data, "monotonic")
-    sim_names = readdir(data_folder)
-    data_mono = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "critical")
-    sim_names = readdir(data_folder)
-    data_crit = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "oscillatory")
-    sim_names = readdir(data_folder)
-    data_osc = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "conventional")
-    sim_names = readdir(data_folder)
-    data_conv = wload(datadir(data_folder, sim_names[1]))
-
-    # Some parameters
-    T = round(Int, 7.56e7)  # Corresponds to 21 hours
-    bin_size =  180_000 #200  # ms
-    
-    # # Binned rates
-    bin_trace_crit = binRates(data_crit["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_mono = binRates(data_mono["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_osc = binRates(data_osc["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_conv = binRates(data_conv["results/times"], 0.:T; binsize=bin_size);
-    x_bins = range(0, 21, length=length(bin_trace_crit))
-    
-    ax_plast_top = Axis(g_plast[2, 1],
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    yticks=([200], [L"200"]))
-    #
-    ax_plast_bottom = Axis(g_plast[3, 1], xlabel=L"\text{simulation time (h)}",
-                    ylabel=L"\text{    firing rate (Hz)}", ylabelsize=labelsize, xlabelsize=labelsize,
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    xticks=([2.77, 5.77, 8.77, 11.77, 14.77], [L"0", L"3", L"6", L"9", L"12"]),
-                    yticks=([3, 50, 100], [L"\textbf{3}", L"50", L"100"]))
-    #
-
-    y_lims = Observable(((.1, 120.9), (121., 320.0)))
-
-    on(y_lims) do (bottom, top)
-        ylims!(ax_plast_bottom, bottom)
-        ylims!(ax_plast_top, top)
-        rowsize!(g_plast, 2, Relative(0.12))
-        rowsize!(g_plast, 3, Relative(0.5))
-        rowgap!(g_plast, 1, Relative(0.01))
-    end
-
-    hidexdecorations!(ax_plast_top, grid=false)
-    ax_plast_top.bottomspinevisible = false; ax_plast_bottom.topspinevisible = false
-    linkxaxes!(ax_plast_top, ax_plast_bottom); rowgap!(g_plast, 10)
-    plt_angle = pi/8; linelength = 30
-
-    segments = lift(
-            @lift($(ax_plast_top.yaxis.attributes.endpoints)[1]),
-            @lift($(ax_plast_bottom.yaxis.attributes.endpoints)[2]),
-            @lift($(ax_plast_top.elements[:yoppositeline][1])[1]),
-            @lift($(ax_plast_bottom.elements[:yoppositeline][1])[2]),
-        ) do p1, p2, p3, p4
-        ps = Point2f[p1, p2, p3, p4]
-        
-        map(ps) do p
-            a = p + Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
-            b = p - Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
-            (a, b)
-        end
-    end
-
-    linesegments!(fig.scene, segments, color=:black)
-
-    # Plots
-    vspan!(ax_plast_bottom, -1., 2.77, ymin=0., ymax=1., color=(:gray, .15))
-    lines!(ax_plast_bottom, x_bins, bin_trace_conv, linewidth=linewidth, color=(colorgrad[5], 1.), label=L"\text{synapse-specific}")
-    lines!(ax_plast_bottom, x_bins, bin_trace_mono, linewidth=linewidth, color=(colorgrad_dull[3], 1.), label=L"\text{monotonic}")
-    lines!(ax_plast_bottom, x_bins, bin_trace_crit, linewidth=linewidth, color=(colorgrad_dull[11], 1.), label=L"\text{critical}")
-    lines!(ax_plast_bottom, x_bins, bin_trace_osc, linewidth=linewidth, color=(colorgrad_dull[9], 1.), label=L"\text{oscillatory}")
-    hlines!(ax_plast_bottom, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    text!(ax_plast_bottom, 2.5, 30., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
-
-    vspan!(ax_plast_top, -1., 2.77, ymin=0., ymax=1., color=(:gray, .15))
-    lines!(ax_plast_top, x_bins, bin_trace_conv, linewidth=linewidth, color=(colorgrad[5], 1.), label=L"\text{synapse-specific}")
-    lines!(ax_plast_top, x_bins, bin_trace_mono, linewidth=linewidth, color=(colorgrad_dull[3], 1.), label=L"\text{monotonic}")
-    lines!(ax_plast_top, x_bins, bin_trace_crit, linewidth=linewidth, color=(colorgrad_dull[11], 1.), label=L"\text{critical}")
-    lines!(ax_plast_top, x_bins, bin_trace_osc, linewidth=linewidth, color=(colorgrad_dull[9], 1.), label=L"\text{oscillatory}")
-    
-    notify(y_lims); xlims!(1.5, 12.5)
-
-    Legend(g_plast[1, 1],
-        [LineElement(linewidth=linewidth, color=(colorgrad[5], 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[3], 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[11], 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[9], 1.))],
-        [L"\text{conventional}", L"\text{monotonic}", L"\text{critical}", L"\text{oscillatory}"],
-        orientation=:horizontal,
-        labelsize=legendlabelsize*.9,
+    Legend(g_coll[2, 1],
+        [[PolyElement(color=c) for c in colors_ttx],
+         [LineElement(linewidth=linewidth, color=:darkblue),
+          LineElement(linewidth=linewidth, color=(colorgrad[7], 1.)),
+          LineElement(linewidth=linewidth, color=(:darkred, 1.))]],
+        [[L"\text{w/ astrocytes (somatic)}", L"\text{w/ astrocytes (bath)}", L"\text{w/o astrocytes (bath)}"],
+         [L"\text{fitted power-law}", L"\text{data points}", L"\text{critical ratio } \tau_\rho/\tau_y"]],
+        [L"\textbf{experimental condition}", L"\textbf{overlays}"],
+        orientation=:vertical, framevisible=false,
+        labelsize=legendlabelsize*.8, titlesize=legendlabelsize*.8,
         patchsize=(linewidth*8, linewidth*8),
-        nbanks=2, valign=-2,
-        colgap=20, halign=1,
+        nbanks=1, titleposition=:top, groupgap=30,
+        colgap=30, rowgap=30, valign=1.,
         padding=(20, 20, 20, 20),
-        tellheight=false,
-        tellwidth=false
-    )
-    rowsize!(g_plast, 3, Relative(0.65))
-
-    # Bring the whole grid upwards
-    rowgap!(g_plast, 1, Relative(-0.06))
-
-    ###############################################
-    ### 2.f. Model comparisson: Brief stimulation
-    ###############################################
-    data = joinpath(datadir(), "paper", "numeric_stimulation_brief")
-
-    ###########################################################################
-    # --- Load model data ---
-    data_folder = joinpath(data, "monotonic")
-    sim_names = readdir(data_folder)
-    data_mono = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "critical")
-    sim_names = readdir(data_folder)
-    data_crit = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "oscillatory")
-    sim_names = readdir(data_folder)
-    data_osc = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "conventional")
-    sim_names = readdir(data_folder)
-    data_conv = wload(datadir(data_folder, sim_names[1]))
-
-    # Some parameters
-    T = round(Int, 100_000)  # Corresponds to 100 seconds
-    bin_size = 500  # ms
-    
-    # Binned rates
-    bin_trace_crit = binRates(data_crit["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_mono = binRates(data_mono["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_osc = binRates(data_osc["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_conv = binRates(data_conv["results/times"], 0.:T; binsize=bin_size);
-    x_bins = range(0, 100, length=length(bin_trace_crit))
-
-    ax_brief_stim = Axis(g_brief[1, 2], limits=(47.7, 63., 0., 18))
-    vspan!(ax_brief_stim, 50., 55., ymin=0., ymax=.1, color=(colorgrad[7], .85))
-    text!(ax_brief_stim, 52.5, 15., text=L"\text{stimulus}", fontsize=textsize*.9, color=:gray20, align=(:center, :top))
-    hidedecorations!(ax_brief_stim, grid=true, ticks=true, ticklabels=true, label=true)
-    hidespines!(ax_brief_stim)
-
-    ax_brief_conv = Axis(g_brief[2, 2],
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    yticks=([3, 15], [L"\textbf{3}", L"15"]),
-                    limits=(47.7, 63., 0.01, 25.))
+        patchlabelgap=30, titlegap=30,
+        tellheight=false, tellwidth=false)
     #
-    vspan!(ax_brief_conv, 50., 55., ymin=0., ymax=1., color=(:lightgoldenrod3, .15))
-    lines!(ax_brief_conv, x_bins, bin_trace_conv, linewidth=linewidth, color=(:ivory4, 1.), label=L"\text{normalization}")
-    hlines!(ax_brief_conv, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    
-    ax_brief_mono = Axis(g_brief[3, 2],
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    yticks=([3, 15], [L"\textbf{3}", L"15"]),
-                    limits=(47.7, 63., 0.01, 25.))
-    #
-    vspan!(ax_brief_mono, 50., 55., ymin=0., ymax=1., color=(:lightgoldenrod3, .15))
-    lines!(ax_brief_mono, x_bins, bin_trace_mono, linewidth=linewidth, color=(colorgrad_dull[3], 1.), label=L"\text{monotonic}")
-    hlines!(ax_brief_mono, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    
-    ax_brief_crit = Axis(g_brief[4, 2],
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    yticks=([3, 15], [L"\textbf{3}", L"15"]),
-                    limits=(47.7, 63., 0.01, 25.))
-    #
-    vspan!(ax_brief_crit, 50., 55., ymin=0., ymax=1., color=(:lightgoldenrod3, .15))
-    lines!(ax_brief_crit, x_bins, bin_trace_crit, linewidth=linewidth, color=(colorgrad_dull[11], 1.), label=L"\text{critical}")
-    hlines!(ax_brief_crit, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    
-    ax_brief_osc = Axis(g_brief[5, 2], xlabel=L"\text{simulation time (s)}", xlabelsize=labelsize,
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    xticks=([50, 55, 60], [L"0", L"5", L"10"]),
-                    yticks=([3, 15], [L"\textbf{3}", L"15"]),
-                    limits=(47.7, 63., 0.01, 24.))
-    #
-    vspan!(ax_brief_osc, 50., 55., ymin=0., ymax=1., color=(:lightgoldenrod3, .15))
-    lines!(ax_brief_osc, x_bins, bin_trace_osc, linewidth=linewidth, color=(colorgrad_dull[9], 1.), label=L"\text{oscillatory}")
-    hlines!(ax_brief_osc, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    
-    linkxaxes!(ax_brief_osc, ax_brief_mono, ax_brief_crit, ax_brief_conv, ax_brief_stim)
-    hidexdecorations!(ax_brief_mono, grid=false, ticks=true, label=true, ticklabels=true)
-    hidexdecorations!(ax_brief_crit, grid=false, ticks=true, label=true, ticklabels=true)
-    hidexdecorations!(ax_brief_conv, grid=false, ticks=true, label=true, ticklabels=true)
-    
-    Label(g_brief[1:5, 1], text=L"\text{firing rate (Hz)}", fontsize=labelsize, 
-            rotation=pi/2, padding=(0, 150, 5, 0))
-    #
-    colsize!(g_brief, 1, Relative(0.001))
-    rowsize!(g_brief, 1, Relative(0.07))
-    colgap!(g_brief, 1, Relative(-0.01))
-
-    Legend(g_brief[6, 2],
-        [LineElement(linewidth=linewidth, color=(:ivory4, 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[3], 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[11], 1.)),
-         LineElement(linewidth=linewidth, color=(colorgrad_dull[9], 1.))],
-        [L"\text{normalization}", L"\text{monotonic}", L"\text{critical}", L"\text{oscillatory}"],
-        orientation=:horizontal,
-        labelsize=legendlabelsize,
-        patchsize=(linewidth*8, linewidth*8),
-        nbanks=2, valign=-2,
-        halign=:right,
-        colgap=30, rowgap=30,
-        padding=(20, 20, 20, 20),
-        tellheight=false,
-        tellwidth=false
-    )
-    rowgap!(g_brief, 5, Relative(-0.12))
-    ###############################################
-    ### 2.g. Model comparisson: Sustained stimul.
-    ###############################################
-    data = joinpath(datadir(), "paper", "numeric_stimulation_sustained")
-
-    ###########################################################################
-    # --- Load model data ---
-    data_folder = joinpath(data, "monotonic")
-    sim_names = readdir(data_folder)
-    data_mono = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "critical")
-    sim_names = readdir(data_folder)
-    data_crit = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "oscillatory")
-    sim_names = readdir(data_folder)
-    data_osc = wload(datadir(data_folder, sim_names[1]))
-
-    data_folder = joinpath(data, "conventional")
-    sim_names = readdir(data_folder)
-    data_conv = wload(datadir(data_folder, sim_names[1]))
-
-    # Some parameters
-    T = round(Int, 7.56e7)  # Corresponds to 21 hours
-    bin_size = 180_000  # ms
-    
-    # Binned rates
-    bin_trace_crit = binRates(data_crit["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_mono = binRates(data_mono["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_osc = binRates(data_osc["results/times"], 0.:T; binsize=bin_size);
-    bin_trace_conv = binRates(data_conv["results/times"], 0.:T; binsize=bin_size);
-    x_bins = range(0, 21, length=length(bin_trace_crit))
-
-    ax_sust_stim = Axis(g_sust[1, 1], limits=(1.25, 12.5, 0., 23))
-    vspan!(ax_sust_stim, 2.77, 20., ymin=0., ymax=.12, color=(colorgrad[7], .85))
-    text!(ax_sust_stim, 7.25, 20., text=L"\text{stimulus}", fontsize=textsize*.9, color=:gray20, align=(:center, :top))
-    hidedecorations!(ax_sust_stim, grid=true, ticks=true, ticklabels=true, label=true)
-    hidespines!(ax_sust_stim)
-
-    ax_sust = Axis(g_sust[2, 1], xlabel=L"\text{simulation time (h)}", xlabelsize=labelsize,
-                    ylabel=L"\text{firing rate (Hz)}", ylabelsize=labelsize,
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    xticks=([2.77, 5.77, 8.77, 11.77], [L"0", L"3", L"6", L"9"]),
-                    yticks=([3, 8, 13, 18], [L"\textbf{3}", L"8", L"13", L"18"]),
-                    limits=(1.25, 12.5, 0.1, 16.9))
-    #
-    vspan!(ax_sust, 2.77, 20., ymin=0., ymax=1., color=(:lightgoldenrod3, .15))
-    lines!(ax_sust, x_bins, bin_trace_conv, linewidth=linewidth, color=(:ivory4, 1.), label=L"\text{normalization}")
-    lines!(ax_sust, x_bins, bin_trace_mono, linewidth=linewidth, color=(colorgrad_dull[3], 1.), label=L"\text{monotonic}")
-    lines!(ax_sust, x_bins, bin_trace_crit, linewidth=linewidth, color=(colorgrad_dull[11], 1.), label=L"\text{critical}")
-    lines!(ax_sust, x_bins, bin_trace_osc, linewidth=linewidth, color=(colorgrad_dull[9], 1.), label=L"\text{oscillatory}")
-    hlines!(ax_sust, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-
-    linkxaxes!(ax_sust_stim, ax_sust)
-    hidexdecorations!(ax_sust_stim, grid=false, ticks=true, label=true, ticklabels=true)
-    rowsize!(g_sust, 1, Relative(0.15))
-    rowsize!(g_sust, 2, Relative(0.8))
+    rowsize!(g_coll, 1, Relative(0.4))
+    rowgap!(g_coll, 1, Relative(0.05))
     ###########################################################################
     # Add subplot labels
     Label(g_repl[1, 1, TopLeft()], L"\textbf{a}",
@@ -1118,68 +807,585 @@ function makeFigure2()
     Label(g_coll[1, 1, TopLeft()], L"\textbf{b}",
             fontsize=subplotlabelsize,
             font=:bold,
-            padding=(0, 150, 5, 0),
+            padding=(0, 180, 5, 0),
             halign=:right)
     #
-    Label(g_error[1, 1, TopLeft()], L"\textbf{c}",
-            fontsize=subplotlabelsize,
-            font=:bold,
-            padding=(0, 150, 5, 0),
-            halign=:right)
-    #
-    Label(g_meta[1, 1, TopLeft()], L"\textbf{d}",
-            fontsize=subplotlabelsize,
-            font=:bold,
-            padding=(0, 150, 5, 0),
-            halign=:right)
-    #
-    Label(g_plast[1, 1, TopLeft()], L"\textbf{e}",
-            fontsize=subplotlabelsize,
-            font=:bold,
-            padding=(0, 150, 5, 0),
-            halign=:right)
-    #
-    Label(g_brief[1, 1, TopLeft()], L"\textbf{f}",
-            fontsize=subplotlabelsize,
-            font=:bold,
-            padding=(0, 150, 5, 0),
-            halign=:right)
-    #
-    Label(g_sust[1, 1, TopLeft()], L"\textbf{g}",
-            fontsize=subplotlabelsize,
-            font=:bold,
-            padding=(0, 150, 5, 0),
-            halign=:right)
-    #
-    rowgap!(fig.layout, 5, Relative(0.02))
-    colgap!(fig.layout, 8, Relative(0.05))
-    colgap!(fig.layout, 15, Relative(0.03))
+    colgap!(fig.layout, 1, Relative(0.03))
+    colsize!(fig.layout, 1, Relative(0.55))
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("figure_2.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("figure_2.tiff")), img)
+    save(joinpath(save_path, string("figure_3.png")), fig)
+end
+
+
+####################################################################
+####################################################################
+####################################################################
+# ___________ --- Figure 4 (Numeric simulations) --- _____________ #
+####################################################################
+####################################################################
+####################################################################
+function makeFigure4()
+    fig = Figure(size=(4000, 3000), figure_padding=100)
+
+    g_traces = fig[1:9, 1:9] = GridLayout()     # sensor / activity example traces
+    g_sse = fig[1:3, 10:24] = GridLayout()       # steady-state error
+    g_over = fig[4:6, 10:24] = GridLayout()      # overshoot
+    g_settle = fig[7:9, 10:24] = GridLayout()    # settling time
+
+    g_stim = fig[10:15, 1:10] = GridLayout()      # stimulation: deviation traces
+    g_cor = fig[10:15, 11:24] = GridLayout()      # stimulation: weight correlation
+
+    # Define text size parameters
+    labelsize = 82
+    ticklabelsize = 64
+    legendlabelsize = 74
+    textsize = 74
+    subplotlabelsize = 78
+
+    # Define style parameters
+    markersize = 35
+    linewidth = 8
+    whiskerwidth = .8
+    errorwhisker = 30
+    bx_range = 1.5 #2.
+
+    # Define colors
+    color_tr = cgrad(:cork25)[7]              # activity sensor
+    color_act = cgrad(:cork25)[20]            # binned activity
+    color_regime = cgrad(:Oranges_4)[4]       # oscillatory-regime marker
+    color_ctr = cgrad(:RdGy_11)[3]            # with scaling
+    color_ctr_dense = cgrad(:RdGy_11)[2]      # with scaling (larger ratio)
+    color_nrm = cgrad(:RdGy_11)[9]            # without scaling
+    color_nrm_dense = cgrad(:RdGy_11)[10]     # without scaling (larger ratio)
+    colors_ratio = [cgrad(:managua25)[20], cgrad(:managua25)[8], cgrad(:managua25)[3]]
+
+    ###############################################
+    ### Shared sweep parameters
+    ###############################################
+    tau_y = [100., 200., 500.,
+            1_000., 2_000., 5_000.,                 # 1 second, 2 seconds, 5 seconds
+            10_000., 20_000., 30_000.,              # 10 seconds, 20 seconds, 30 seconds
+            60_000., 120_000., 180_000.,            # 1 minute, 2 minutes, 3 minutes
+            300_000., 600_000., 900_000.,           # 5 minutes, 10 minutes, 15 minutes
+            1_800_000., 2_700_000., 3_600_000.,     # 30 minutes, 45 minutes, 1 hour
+            5_400_000.                              # 1.5 hours
+    ]                                               # Activity sensor time-constants (ms)
+
+    tau_rho = ((2.23) ./ (tau_y ./ 3_600_000. .+ 0.96)) .* 3_600_000.
+    x_vals = tau_rho ./ tau_y
+    n_ratios = length(x_vals)
+
+    T_sim = 200_000_000.                            # Total simulation time (ms)
+    bin_size = 60_000                               # Binning window for firing rates (ms)
+    dt_trace = 200_000.                             # Sampling interval of the sensor tracker (ms)
+    t_stdp = 20_000_000.                            # STDP onset (ms)
+    setpoint = 3.
+    regime_threshold = .05                          # Mean undershoot above this marks the oscillatory regime
+    ratio_idx = [10, 14, 18]                        # Example ratios shown as traces
+
+    # Windows expressed as sample indices
+    n_trace = round(Int, T_sim / dt_trace)
+    i_ss_tr = round(Int, 0.6 * n_trace)             # Steady-state window (sensor)
+    i_on_tr = round(Int, t_stdp / dt_trace) + 1     # First sample after STDP onset
+
+    ###############################################
+    ### Load grid-search data
+    ###############################################
+    data_folder = datadir("cluster/sims/sims/", "paper_tauy_grid_search_controls");
+    sim_names = readdir(data_folder)
+    data_folder_sc = datadir("cluster/sims/sims/", "paper_tauy_grid_search_onlyscale");
+    sim_names_sc = readdir(data_folder_sc)
+    n_seeds = length(sim_names) ÷ n_ratios
+
+    data = wload(datadir(data_folder, sim_names[1]));
+    n_act = length(binRates(data["results/times"], 1.:T_sim, binsize=bin_size))
+    i_ss_act = round(Int, 0.6 * n_act)              # Steady-state window (binned activity)
+    i_on_act = round(Int, 0.1 * n_act)              # First bin after STDP onset
+
+    sse = zeros(n_ratios, n_seeds)                  # Steady-state error (sensor)
+    ssf = zeros(n_ratios, n_seeds)                  # Steady-state fluctuation (sensor)
+    sse_act = zeros(n_ratios, n_seeds)
+    ssf_act = zeros(n_ratios, n_seeds)
+    overshoot = zeros(n_ratios, n_seeds)
+    undershoot = zeros(n_ratios, n_seeds)
+    overshoot_act = zeros(n_ratios, n_seeds)
+    undershoot_act = zeros(n_ratios, n_seeds)
+    settle = zeros(n_ratios, n_seeds)               # Settling time in hours (sensor)
+    settle_act = zeros(n_ratios, n_seeds)
+
+    trace_ex = zeros(length(ratio_idx), n_trace, n_seeds)
+    act_ex = zeros(length(ratio_idx), n_act, n_seeds)
+
+    for sim in eachindex(sim_names)
+        data = wload(datadir(data_folder, sim_names[sim]));
+        seed, ratio = divrem(sim-1, n_ratios) .+ 1
+        trace = data["trackers/trace_scale"]
+        activity = binRates(data["results/times"], 1.:T_sim, binsize=bin_size)
+
+        tail = trace[i_ss_tr:end]
+        tail_act = activity[i_ss_act:end]
+        fluct = maximum(abs.(tail .- setpoint))         # Noise ceiling (sensor)
+        fluct_act = maximum(abs.(tail_act .- setpoint))
+
+        sse[ratio, seed] = mean(tail) - setpoint
+        ssf[ratio, seed] = std(tail)
+        sse_act[ratio, seed] = mean(tail_act) - setpoint
+        ssf_act[ratio, seed] = std(tail_act)
+
+        overshoot[ratio, seed] = (maximum(trace[i_on_tr:end]) - setpoint) / setpoint
+        overshoot_act[ratio, seed] = (maximum(activity[i_on_act:end]) - setpoint) / setpoint
+        undershoot[ratio, seed] = max(setpoint - minimum(trace[i_on_tr:end]) - fluct, 0.) / setpoint
+        undershoot_act[ratio, seed] = max(setpoint - minimum(activity[i_on_act:end]) - fluct_act, 0.) / setpoint
+
+        # Last exit from the steady-state band, measured from STDP onset
+        ls = findlast(tr -> abs(tr - setpoint) > fluct, trace)
+        ls_act = findlast(tr -> abs(tr - setpoint) > fluct_act, activity)
+        settle[ratio, seed] = isnothing(ls) ? 0. : (ls * dt_trace - t_stdp) / 3_600_000.
+        settle_act[ratio, seed] = isnothing(ls_act) ? 0. : (ls_act * bin_size - t_stdp) / 3_600_000.
+
+        if ratio in ratio_idx
+            ex = findfirst(==(ratio), ratio_idx)
+            trace_ex[ex, :, seed] .= trace
+            act_ex[ex, :, seed] .= activity
+        end
+    end
+
+    # Scaling-only controls (single seed per ratio)
+    T_sc = 100_000_000.                             # Scaling-only runs are half length
+    n_act_sc = length(binRates(wload(datadir(data_folder_sc, sim_names_sc[1]))["results/times"], 1.:T_sc, binsize=bin_size))
+    trace_sc = zeros(length(ratio_idx), n_trace)
+    act_sc = zeros(length(ratio_idx), n_act_sc)
+    for (ex, sim) in enumerate(ratio_idx)
+        data = wload(datadir(data_folder_sc, sim_names_sc[sim]));
+        trace_sc[ex, :] .= data["trackers/trace_scale"]
+        act_sc[ex, :] .= binRates(data["results/times"], 1.:T_sc, binsize=bin_size)
+    end
+
+    # Collapse over seeds
+    mean_sse = vec(mean(sse, dims=2));  mean_ssf = vec(mean(ssf, dims=2))
+    mean_sse_act = vec(mean(sse_act, dims=2));  mean_ssf_act = vec(mean(ssf_act, dims=2))
+    regime = [mean(undershoot[x, :]) < regime_threshold ? 0. : 1. for x in 1:n_ratios]
+    regime_act = [mean(undershoot_act[x, :]) < regime_threshold ? 0. : 1. for x in 1:n_ratios]
+
+    x_vals_mult = repeat(x_vals, n_seeds)
+    wdth = 0.4 .* x_vals_mult
+
+    # Star markers sit a fixed fraction of the panel range above each group
+    starPos(M, reg) = begin
+        tops = vec(maximum(M, dims=2))
+        pad = 0.08 * (maximum(tops) - minimum(M))
+        (x_vals[reg .> 0], (tops .+ pad)[reg .> 0])
+    end
+
+    ###############################################
+    ### 4.a. Example traces (sensor / activity)
+    ###############################################
+    t_lo = (10_000_000. - t_stdp) / 3_600_000.                 # Plot window start (hours)
+    t_hi = (75_000_000. - t_stdp) / 3_600_000.                 # Plot window end (hours)
+    tr_win = round(Int, (t_lo * 3_600_000. + t_stdp) / dt_trace):round(Int, (t_hi * 3_600_000. + t_stdp) / dt_trace)
+    act_win = round(Int, (t_lo * 3_600_000. + t_stdp) / bin_size):round(Int, (t_hi * 3_600_000. + t_stdp) / bin_size)
+    act_win_sc = first(act_win):min(last(act_win), n_act_sc)
+    t_tr = (collect(tr_win) .* dt_trace .- t_stdp) ./ 3_600_000.
+    t_act = (collect(act_win) .* bin_size .- t_stdp) ./ 3_600_000.
+
+    dt_trace_sc = T_sc / n_trace
+    t_on_sc = .1 * T_sc
+    tr_win_sc = max(1, round(Int, (t_lo * 3_600_000. + t_on_sc) / dt_trace_sc)):min(n_trace, round(Int, (t_hi * 3_600_000. + t_on_sc) / dt_trace_sc))
+    act_win_sc = max(1, round(Int, (t_lo * 3_600_000. + t_on_sc) / bin_size)):min(n_act_sc, round(Int, (t_hi * 3_600_000. + t_on_sc) / bin_size))
+    t_tr_sc = (collect(tr_win_sc) .* dt_trace_sc .- t_on_sc) ./ 3_600_000.
+    t_act_sc = (collect(act_win_sc) .* bin_size .- t_on_sc) ./ 3_600_000.
+
+    ax_tr_top = Axis(g_traces[2, 1],
+            yticks=([200., 400.], [L"200", L"400"]), yticklabelsize=ticklabelsize,
+            limits=(t_lo, t_hi, 100., 400.))
+    #
+    ax_tr_bot = Axis(g_traces[3, 1],
+            ylabel=L"\text{       activity sensor (Hz)}", ylabelsize=labelsize * .87, ylabelpadding=50,
+            yticks=([3, 40, 80], [L"\textbf{3}", L"40", L"80"]), yticklabelsize=ticklabelsize,
+            limits=(t_lo, t_hi, -0.1, 95.))
+    #
+    ax_act_top = Axis(g_traces[4, 1],
+            yticks=([200., 400.], [L"200", L"400"]), yticklabelsize=ticklabelsize,
+            limits=(t_lo, t_hi, 100., 400.))
+    #
+    ax_act_bot = Axis(g_traces[5, 1],
+            xlabel=L"\text{simulation time (h)}", xlabelsize=labelsize,
+            ylabel=L"\text{   observed activity (Hz)}", ylabelsize=labelsize * .87, ylabelpadding=50,
+            xticks=([0, 5, 10, 15, 20], [L"0", L"5", L"10", L"15", L"20"]), xticklabelsize=ticklabelsize,
+            yticks=([3, 40, 80], [L"\textbf{3}", L"40", L"80"]), yticklabelsize=ticklabelsize,
+            limits=(t_lo, t_hi, -1., 95.))
+    #
+    for ex in eachindex(ratio_idx)
+        m_tr = vec(mean(trace_ex[ex, :, :], dims=2))[tr_win]
+        m_act = vec(mean(act_ex[ex, :, :], dims=2))[act_win]
+        for ax in (ax_tr_top, ax_tr_bot)
+            lines!(ax, t_tr, m_tr, linewidth=linewidth*1.2, color=(colors_ratio[ex], 1.))
+        end
+        for ax in (ax_act_top, ax_act_bot)
+            lines!(ax, t_act, m_act, linewidth=linewidth*1.2, color=(colors_ratio[ex], 1.))
+        end
+        for ax in (ax_tr_top, ax_tr_bot)
+            lines!(ax, t_tr_sc, trace_sc[ex, tr_win_sc], linewidth=linewidth*1.2, color=(colors_ratio[ex], .8), linestyle=(:dash, :dense))
+        end
+        for ax in (ax_act_top, ax_act_bot)
+            lines!(ax, t_act_sc, act_sc[ex, act_win_sc], linewidth=linewidth*1.2, color=(colors_ratio[ex], .8), linestyle=(:dash, :dense))
+        end
+    end
+    #
+    for ax in (ax_tr_bot, ax_act_bot)
+        hlines!(ax, setpoint, linestyle=:dot, linewidth=linewidth, color=(:gray, 1.))
+    end
+    
+    vspan!(ax_tr_bot, t_lo, 0., ymin=0., ymax=1., color=(:gray, .15))
+    vspan!(ax_act_bot, t_lo, 0., ymin=0., ymax=1., color=(:gray, .15))
+    vspan!(ax_tr_top, t_lo, 0., ymin=0., ymax=1., color=(:gray, .15))
+    vspan!(ax_act_top, t_lo, 0., ymin=0., ymax=1., color=(:gray, .15))
+    text!(ax_tr_bot, -0.8, 20., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
+    text!(ax_act_bot, -0.8, 20., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
+    
+    brokenAxis!(fig, ax_tr_top, ax_tr_bot, linelength=40)
+    brokenAxis!(fig, ax_act_top, ax_act_bot, linelength=35)
+    hidexdecorations!(ax_tr_bot, grid=false, ticks=false, label=true, ticklabels=true)
+
+    Legend(g_traces[1, 1],
+        [[LineElement(linewidth=linewidth, color=(c, 1.)) for c in colors_ratio]],
+        [[L"10^{%$(floor(Int, log10(x_vals[i])))}" for i in ratio_idx]],
+        [L"\text{order of magnitude of } \mathbf{\tau_\rho / \tau_y}"],
+        orientation=:horizontal, #framevisible=false,
+        labelsize=legendlabelsize*.9, titlesize=legendlabelsize*.9,
+        patchsize=(linewidth*8, linewidth*8), nbanks=1,
+        titleposition=:top, groupgap=80, colgap=30,
+        tellheight=false, tellwidth=false)
+    #
+    rowsize!(g_traces, 1, Relative(0.08))
+    rowsize!(g_traces, 2, Relative(0.10))
+    rowsize!(g_traces, 4, Relative(0.10))
+    rowgap!(g_traces, 1, Relative(0.04))
+    rowgap!(g_traces, 2, Relative(0.005))
+    rowgap!(g_traces, 4, Relative(0.005))
+    rowgap!(g_traces, 3, Relative(0.04))
+
+    ###############################################
+    ### 4.b. Steady-state error and fluctuation
+    ###############################################
+    ax_sse = Axis(g_sse[1, 1], xscale=log10,
+            ylabel=L"\text{sse (Hz)}", ylabelsize=labelsize, #ylabelpadding=-40.,
+            yticks=([-2.5, 0., 2.5], [L"-2.5", L"0", L"2.5"]), yticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, -4., 4.))
+    #
+    errorbars!(ax_sse, x_vals, mean_sse, mean_ssf, color=:gray20, whiskerwidth=errorwhisker, linewidth=linewidth*.6)
+    scatter!(ax_sse, x_vals, mean_sse, color=color_tr, markersize=markersize)
+    scatter!(ax_sse, starPos(mean_sse .+ (3 .* mean_ssf), regime)..., color=color_regime, markersize=markersize, marker=:star8)
+    #
+    ax_sse_act = Axis(g_sse[1, 2], xscale=log10,
+            yticks=([-0.2, 0., 0.2], [L"-0.2", L"0", L"0.2"]), yticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, -0.35, 0.4))
+    #
+    errorbars!(ax_sse_act, x_vals, mean_sse_act, mean_ssf_act, color=:gray20, whiskerwidth=errorwhisker, linewidth=linewidth*.6)
+    scatter!(ax_sse_act, x_vals, mean_sse_act, color=color_act, markersize=markersize)
+    scatter!(ax_sse_act, starPos(mean_sse_act .+ (1.2 .* mean_ssf_act), regime_act)..., color=color_regime, markersize=markersize, marker=:star8)
+
+    ###############################################
+    ### 4.e. Overshoot
+    ###############################################
+    ax_over = Axis(g_over[1, 1], xscale=log10,
+            ylabel=L"\text{overshoot}", ylabelsize=labelsize, ylabelpadding=90.,
+            yticks=([18., 24., 30.], [L"18", L"24", L"30"]), yticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, 13., 35.))
+    #
+    boxplot!(ax_over, x_vals_mult, vec(overshoot), width=wdth, range=bx_range,
+            color=color_tr, whiskerwidth=whiskerwidth, show_outliers=false,
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7)
+    scatter!(ax_over, starPos(overshoot, regime)..., color=color_regime, markersize=markersize, marker=:star8)
+    #
+    ax_over_act = Axis(g_over[1, 2], xscale=log10,
+            yticks=([28., 29., 30.], [L"28", L"29", L"30"]), yticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, 27.5, 30.9))
+    #
+    boxplot!(ax_over_act, x_vals_mult, vec(overshoot_act), width=wdth, range=bx_range,
+            color=color_act, whiskerwidth=whiskerwidth, show_outliers=false,
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7)
+    scatter!(ax_over_act, starPos(overshoot_act, regime_act)..., color=color_regime, markersize=markersize, marker=:star8)
+
+    colgap!(g_over, 1, Relative(0.05))
+    ###############################################
+    ### 4.f. Settling time
+    ###############################################
+    ax_settle = Axis(g_settle[1, 1], xscale=log10,
+            xlabel=L"\tau_\rho / \tau_y", xlabelsize=labelsize,
+            ylabel=L"\text{settling time (h)}", ylabelsize=labelsize, ylabelpadding=90.,
+            yticks=([8., 18., 28.], [L"8", L"18", L"28"]), yticklabelsize=ticklabelsize,
+            xticks=([1., 100., 10_000.], [L"10^0", L"10^2", L"10^4"]), xticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, 4., 32.))
+    #
+    boxplot!(ax_settle, x_vals_mult, vec(settle), width=wdth, range=bx_range,
+            color=color_tr, whiskerwidth=whiskerwidth, show_outliers=false,
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7)
+    scatter!(ax_settle, starPos(settle, regime)..., color=color_regime,
+            markersize=markersize, marker=:star8)
+    #
+    ax_settle_act = Axis(g_settle[1, 2], xscale=log10,
+            xlabel=L"\tau_\rho / \tau_y", xlabelsize=labelsize,
+            yticks=([8., 18., 28.], [L"8", L"18", L"28"]), yticklabelsize=ticklabelsize,
+            xticks=([1., 100., 10_000.], [L"10^0", L"10^2", L"10^4"]), 
+            xticklabelsize=ticklabelsize, 
+            limits=(nothing, nothing, 4., 32.))
+    #
+    boxplot!(ax_settle_act, x_vals_mult, vec(settle_act), width=wdth, range=bx_range,
+            color=color_act, whiskerwidth=whiskerwidth, show_outliers=false,
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7)
+    scatter!(ax_settle_act, starPos(settle_act, regime_act)..., color=color_regime,
+            markersize=markersize, marker=:star8)
+    #
+    colgap!(g_settle, 1, Relative(0.05))
+
+    ###########
+    Label(g_sse[1, 1, Top()], L"\text{activity sensor}", valign=:bottom,
+            fontsize=textsize, padding=(0, 0, 20, 0))
+    Label(g_sse[1, 2, Top()], L"\text{observed activity}", valign=:bottom,
+            fontsize=textsize, padding=(0, 0, 20, 0))
+    #
+
+    linkxaxes!(ax_sse, ax_over, ax_settle)
+    linkxaxes!(ax_sse_act, ax_over_act, ax_settle_act)
+    for ax in (ax_sse, ax_sse_act, ax_over, ax_over_act)
+        hidexdecorations!(ax, grid=false, ticks=false, label=true, ticklabels=true)
+    end
+
+    ###############################################
+    ### Stimulation: load data
+    ###############################################
+    data_folder = datadir("cluster/sims/sims/", "paper_stimulation");
+    sim_names = readdir(data_folder)
+    data_folder_nrm = datadir("cluster/sims/sims/", "paper_stimulation_noscale");
+    sim_names_nrm = readdir(data_folder_nrm)
+    n_seeds_stim = length(sim_names) ÷ n_ratios
+
+    timesteps = sort([463, 499, 508, 749, 760, 994])
+    t_ref = 499                                     # Reference sample for the weight correlation
+    stim_idx = [15]#, 18]                             # Example ratios shown as traces
+    t_hours = (timesteps .- t_ref) .* dt_trace ./ 3_600_000.
+
+    cor_ctr = zeros(length(timesteps), length(sim_names))
+    cor_nrm = zeros(length(timesteps), length(sim_names_nrm))
+    dev_tr = zeros(2, length(stim_idx), n_trace, n_seeds_stim)      # |sensor - setpoint|
+    dev_act = zeros(2, length(stim_idx), n_act, n_seeds_stim)       # |activity - setpoint|
+
+    for (cnd, (folder, names, C)) in enumerate([(data_folder, sim_names, cor_ctr), (data_folder_nrm, sim_names_nrm, cor_nrm)])
+        for sim in eachindex(names)
+            data = wload(datadir(folder, names[sim]));
+            seed, ratio = divrem(sim-1, n_ratios) .+ 1
+            w_ref = data["trackers/weights"][1:1000, t_ref]
+            for (indx, timestep) in enumerate(timesteps)
+                C[indx, sim] = cor(w_ref, data["trackers/weights"][1:1000, timestep])
+            end
+            if ratio in stim_idx
+                ex = findfirst(==(ratio), stim_idx)
+                dev_tr[cnd, ex, :, seed] .= abs.(data["trackers/trace_scale"] .- setpoint)
+                dev_act[cnd, ex, :, seed] .= abs.(binRates(data["results/times"], 1.:T_sim, binsize=bin_size) .- setpoint)
+            end
+        end
+    end
+
+    ###############################################
+    ### 4.g. Stimulation: deviation traces
+    ###############################################
+    t_stim = .5 * T_sim
+    t_stim_end = 0.75 * T_sim                       # Stimulation offset (ms)
+    s_end = (t_stim_end - t_stim) / 3_600_000.      # End of stimulation, relative to onset (hours)
+    s_lo = (0.45 * T_sim - t_stim) / 3_600_000.                # Plot window start (hours)
+    s_hi = (T_sim - t_stim) / 3_600_000.
+    str_win = round(Int, (s_lo * 3_600_000. + t_stim) / dt_trace):n_trace
+    sact_win = round(Int, (s_lo * 3_600_000. + t_stim) / bin_size):n_act
+    s_tr = (collect(str_win) .* dt_trace .- t_stim) ./ 3_600_000.
+    s_act = (collect(sact_win) .* bin_size .- t_stim) ./ 3_600_000.
+    t_marks = (timesteps .* dt_trace .- t_stim) ./ 3_600_000.
+
+    ax_stim_tr = Axis(g_stim[1, 1],
+            ylabel=L"| y - y_T |\text{ (Hz)}", ylabelsize=labelsize*0.87, ylabelpadding=50,
+            xticks=([0., 10., 20.], [L"0", L"10", L"20"]), xticklabelsize=ticklabelsize,
+            yticks=([0., .4, .8], [L"0.0", L"0.4", L"0.8"]), yticklabelsize=ticklabelsize,
+            limits=(s_lo, s_hi, -0.05, 0.9))
+    #
+    ax_stim_act = Axis(g_stim[2, 1],
+            xlabel=L"\text{simulation time (h)}", xlabelsize=labelsize,
+            ylabel=L"| r - y_T | \text{ (Hz)}", ylabelsize=labelsize*0.87, ylabelpadding=50,
+            xticks=([0., 10., 20.], [L"0", L"10", L"20"]), xticklabelsize=ticklabelsize,
+            yticks=([0., .5, 1.], [L"0.0", L"0.5", L"1.0"]), yticklabelsize=ticklabelsize,
+            limits=(s_lo, s_hi, -0.05, 1.1))
+    #
+    for cnd in [2, 1], ex in eachindex(stim_idx)
+        if cnd == 1
+            if ex == 1
+                col = color_ctr
+            else
+                col = color_ctr_dense
+            end
+        else
+            if ex == 1
+                col = color_nrm
+            else
+                col = color_nrm_dense
+            end
+        end
+        lst = :solid
+        lines!(ax_stim_tr, s_tr, vec(mean(dev_tr[cnd, ex, :, :], dims=2))[str_win], linewidth=linewidth*0.8, color=(col, 1.), linestyle=lst)
+        lines!(ax_stim_act, s_act, vec(mean(dev_act[cnd, ex, :, :], dims=2))[sact_win], linewidth=linewidth*0.8, color=(col, 1.), linestyle=lst)
+        # Add marks for timepoints
+        tr_marks = timesteps
+        m_tr = vec(mean(dev_tr[cnd, ex, :, :], dims=2))
+        colors_scatt = fill((col, 1.), length(tr_marks))
+        colors_scatt[findfirst(i->i==t_ref, tr_marks)] = (cgrad(:Greens)[6], 1.)
+        scatter!(ax_stim_tr, t_marks, m_tr[tr_marks],
+                marker=:circle, markersize=markersize*1.2, color=colors_scatt, strokecolor=:black, strokewidth=linewidth*.3)
+        #
+    end
+
+    # Stimulation period drawn as a bar above the traces
+    y_bar_tr = 0.84                                 # Bar height, sensor panel (data units)
+    y_bar_act = 1.04                                # Bar height, activity panel (data units)
+    for (ax, y_bar) in zip((ax_stim_tr, ax_stim_act), (y_bar_tr, y_bar_act))
+        lines!(ax, [0., s_end], [y_bar, y_bar], linewidth=linewidth*2.5, color=:gray20)
+    end
+    text!(ax_stim_tr, 0.5*s_end, y_bar_tr, text=L"\text{stimulation}", offset=(0, 14), fontsize=textsize*.7, color=:gray20, align=(:center, :bottom))
+    #
+    linkxaxes!(ax_stim_tr, ax_stim_act)
+    hidexdecorations!(ax_stim_tr, grid=false, ticks=false, label=true, ticklabels=true)
+    rowgap!(g_stim, 1, Relative(0.04))
+
+    ###############################################
+    ### 4.h. Stimulation: weight correlation
+    ###############################################
+    plot_idx = eachindex(timesteps)
+    xs_t = Float64[]
+    vals_ctr = Float64[]
+    vals_nrm = Float64[]
+    for (pos, indx) in enumerate(plot_idx)
+        append!(vals_ctr, cor_ctr[indx, :])
+        append!(vals_nrm, cor_nrm[indx, :])
+        append!(xs_t, fill(Float64(pos), length(sim_names)))
+    end
+
+    # Scaling vs no-scaling at each timepoint, paired by (ratio, seed)
+    pvals = zeros(length(plot_idx))
+    deltas = zeros(length(plot_idx))                    # Median paired difference
+    ci_lo = zeros(length(plot_idx)); ci_hi = zeros(length(plot_idx))
+    for (pos, indx) in enumerate(plot_idx)
+        d = cor_ctr[indx, :] .- cor_nrm[indx, :]        # Paired differences
+        deltas[pos] = median(d)
+        if std(d) < 1e-12                               # Degenerate at the reference timepoint
+            pvals[pos] = 1.; ci_lo[pos] = 0.; ci_hi[pos] = 0.
+        else
+            pvals[pos] = pvalue(SignedRankTest(d))
+            ci_lo[pos], ci_hi[pos] = confint(SignedRankTest(d))
+        end
+    end
+    y_pad = 0.012                                       # Gap between whisker and bracket (data units)
+
+    ax_cor = Axis(g_cor[1, 1],
+            xlabel=L"\text{simulation time points (h)}", xlabelsize=labelsize,
+            ylabel=L"\text{weight correlation}", ylabelsize=labelsize, ylabelpadding=50,
+            xticks=(1:length(plot_idx), [L"%$(round(t_hours[i] * 2)/2)" for i in plot_idx]), xticklabelsize=ticklabelsize,
+            yticks=([.7, .8, .9, 1.], [L"0.7", L"0.8", L"0.9", L"1.0"]), yticklabelsize=ticklabelsize,
+            limits=(nothing, nothing, 0.64, 1.05))
+            # limits=(nothing, nothing, 0.79, 1.02))
+    #
+    boxplot!(ax_cor, vcat(xs_t, xs_t), vcat(vals_ctr, vals_nrm),
+            dodge=vcat(ones(Int, length(vals_ctr)), 2*ones(Int, length(vals_nrm))),
+            width=0.5, show_outliers=false, markersize=markersize*0.8, #range=bx_range,
+            color=vcat(fill(color_ctr, length(vals_ctr)), fill(color_nrm, length(vals_nrm))),
+            whiskerwidth=whiskerwidth, whiskerlinewidth=linewidth*.8, medianlinewidth=linewidth*.8)
+    #
+    for (pos, indx) in enumerate(plot_idx)
+        y_br = max(whiskTop(cor_ctr[indx, :]), whiskTop(cor_nrm[indx, :])) + y_pad
+        lines!(ax_cor, [pos - 0.25, pos - 0.25, pos + 0.25, pos + 0.25],
+                [y_br - 0.006, y_br, y_br, y_br - 0.006],
+                linewidth=linewidth*.6, color=:gray20)
+        text!(ax_cor, Float64(pos), y_br, text=plot_p(pvals[pos]), offset=(0, 6),
+                fontsize=textsize*.8, color=:gray20, align=(:center, :bottom))
+    end
+    #
+    Legend(g_cor[1, 2],
+        [[PolyElement(color=color_ctr), PolyElement(color=color_nrm)]],
+        [[L"\text{w/ scaling}", L"\text{w/o scaling}"]],
+        [L"\textbf{condition}"],
+        orientation=:vertical, framevisible=false,
+        labelsize=legendlabelsize*.9, titlesize=legendlabelsize*.9,
+        patchsize=(linewidth*8, linewidth*8), nbanks=1,
+        titleposition=:top, colgap=40,
+        tellheight=false, tellwidth=false)
+    #
+    colsize!(g_cor, 2, Relative(0.3))
+
+    ###########################################################################
+    Label(g_traces[1, 1, TopLeft()], L"\textbf{a}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 250, 5, 0),
+            halign=:right)
+    #
+    Label(g_sse[1, 1, TopLeft()], L"\textbf{b}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 280, 5, 0),
+            halign=:right)
+    #
+    Label(g_over[1, 1, TopLeft()], L"\textbf{c}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 280, 5, 0),
+            halign=:right)
+    #
+    Label(g_settle[1, 1, TopLeft()], L"\textbf{d}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 280, 5, 0),
+            halign=:right)
+    #
+    Label(g_stim[1, 1, TopLeft()], L"\textbf{e}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 250, 5, 0),
+            halign=:right)
+    #
+    Label(g_cor[1, 1, TopLeft()], L"\textbf{f}",
+            fontsize=subplotlabelsize,
+            font=:bold,
+            padding=(0, 250, 5, 0),
+            halign=:right)
+    #
+
+    rowgap!(fig.layout, 9, Relative(0.05))
+    colgap!(fig.layout, 9, Relative(0.04))
+    colgap!(fig.layout, 10, Relative(0.04))
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("figure_4.png")), fig)
 end
 
 ####################################################################
 ####################################################################
 ####################################################################
-# ___________ --- Figure 3 - Compartmentalisation --- ____________ #
+# ___________ --- Figure 5 - Compartmentalisation --- ____________ #
 ####################################################################
 ####################################################################
 ####################################################################
-function makeFigure3()
-    fig = Figure(size=(4000, 3000), figure_padding=60)
+function makeFigure5()
+    fig = Figure(size=(4000, 2800), figure_padding=60)
     
-    g_legend = fig[1:2, 1:4] = GridLayout()
-    g_ecdf = fig[1:2, 5:15] = GridLayout()
+    g_ecdf = fig[1:10, 1:11] = GridLayout()
 
-    g_stats = fig[3:4, 1:7] = GridLayout()
-    g_wass = fig[3:4, 8:15] = GridLayout()
+    g_wass = fig[1:5, 12:23] = GridLayout()
+    g_ranges = fig[6:10, 12:23] = GridLayout()
 
-    g_lesion = fig[5:7, 1:7] = GridLayout()
-    g_controls = fig[5:7, 8:10] = GridLayout()
-    g_legend2 = fig[5:7, 11:15] = GridLayout()
+    g_legend = fig[1:4, 24:32] = GridLayout()
+    g_cv_weights = fig[5:10, 24:32] = GridLayout()
+
+    g_illus = fig[11:19, 1:10] = GridLayout()
+    g_lesion = fig[11:19, 11:24] = GridLayout()
+    g_controls = fig[11:17, 25:32] = GridLayout()
+    g_legend2 = fig[18:19, 25:32] = GridLayout()
     
     # Define overall style parameters
     labelsize = 70
@@ -1192,33 +1398,33 @@ function makeFigure3()
     linewidth = 6
 
     ###############################################
-    ### 3.a. Compartments: ECDFs
+    ### 5.a. Compartments: ECDFs
     ###############################################
     data = joinpath(datadir(), "paper", "numeric_compartment_data")
 
     ###########################################################################
-    # --- Load model data ---
-    data_folder = joinpath(data, "withlow")
+    # # --- Load model data ---
+    data_folder = joinpath(data, "comp_rand")
     sim_names = readdir(data_folder)
     data_w = wload(datadir(data_folder, sim_names[1]))  # with low
 
-    data_folder = joinpath(datadir(), "paper", "numeric_compartments_withlow")
-    sim_names = readdir(data_folder)
-    data_w_full = wload(datadir(data_folder, sim_names[end]))  # with low
+    data_folder_w = joinpath(datadir(), "paper", "paper_compartments_competition_randomsize")
+    sim_names_w = readdir(data_folder_w)
+    data_w_full = wload(datadir(data_folder_w, sim_names_w[22]))  # with low
 
     # --- Load model data ---
-    data_folder = joinpath(data, "onlylow")
+    data_folder = joinpath(data, "no_comp_rand")
     sim_names = readdir(data_folder)
     data_wo = wload(datadir(data_folder, sim_names[1])) # without low
 
-    data_folder = joinpath(datadir(), "paper", "numeric_compartments_onlylow")
-    sim_names = readdir(data_folder)
-    data_wo_full = wload(datadir(data_folder, sim_names[end]))  # without low
+    data_folder_wo = joinpath(datadir(), "paper", "paper_compartments_randomsize")
+    sim_names_wo = readdir(data_folder_wo)
+    data_wo_full = wload(datadir(data_folder_wo, sim_names_wo[22]))  # without low
 
     # Discrete gradients of length 23
     comps = data_w["data/comps"]
-    w_color = cgrad(:coolwarm, 2*length(comps), categorical=true)[24:end]
-    wo_color = cgrad(:coolwarm,  2*length(comps), categorical=true, rev=true)[24:end]
+    w_color = cgrad(:coolwarm, 2*length(comps), categorical=true)[length(comps)+1:end]
+    wo_color = cgrad(:coolwarm,  2*length(comps), categorical=true, rev=true)[length(comps)+1:end]
 
     ecdf_w = data_w["data/ecdfs"]
     ecdf_wo = data_wo["data/ecdfs"]
@@ -1226,138 +1432,94 @@ function makeFigure3()
     trace_w = data_w["data/traces"]
     trace_wo = data_wo["data/traces"]
 
-    # Experimental distribution
-    μ_exp = 1.8
-    σ2_exp = 0.0877
-    mu_data_w = mean(data_w_full["results/weights"][1:1000])
-    mu_data_wo = mean(data_wo_full["results/weights"][1:1000])
+    # Experimental distribution, normalised to unit mean
+    σ2_exp = 0.0877 * log(10)^2
+    w_vals = rand(LogNormal(-σ2_exp/2, sqrt(σ2_exp)), 1_000_000)
+    wo_vals = w_vals
 
-    μ_x = exp(μ_exp + σ2_exp/2)    # mean in log space
-    w_vals = rand(LogNormal(μ_exp + log(mu_data_w / μ_x), sqrt(σ2_exp)), 1_000_000)
-    wo_vals = rand(LogNormal(μ_exp + log(mu_data_wo / μ_x), sqrt(σ2_exp)), 1_000_000)
+    Nsim = size(ecdf_w, 2)
+    # Each timestep is 50 seconds
+    x_bins = ((1:1000) .- 100.) .* 50. ./ 3_600.
 
-    Nsim = size(trace_w, 2)
-    x_bins = range(0, 50_000., length=1000)
-
-    ax_ecdf_w = Axis(g_ecdf[1, 1], xlabel=L"\text{synaptic size (a.u.)}", xlabelsize=labelsize,
+    ax_ecdf_w = Axis(g_ecdf[1, 1],
             ylabel=L"\text{cumulative dist.}", ylabelsize=labelsize,
             xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, ylabelpadding=30,
-            xticks=([1e-7, 1e-5, 1e-3, 1e-1, 1], [L"10^{-7}", L"10^{-5}", L"10^{-3}", L"10^{-1}", L"10^{0}"]),
-            yticks=([0., .5, 1.], [L"0", L"0.5", L"1"]),
-            limits=(0.99e-8, .8, -0.01, 1.01),
+            yticks=([0., .5, 1.], [L"0", L"0.5", L"1.0"]),
+            limits=(0.99e-8, .5, -0.01, 1.01),
             xscale=log10)
     #
     for c in 1:length(comps)
-        ecdfplot!(ax_ecdf_w, ecdf_w[:, c], color=w_color[c], linewidth=linewidth, label=L"\text{w/}")
+        ecdfplot!(ax_ecdf_w, ecdf_w[:, c] ./ mean(ecdf_w[:, c]), color=w_color[c], linewidth=linewidth)
     end
     ecdfplot!(ax_ecdf_w, w_vals, color=(:green3, 1.), linewidth=linewidth*1.2)
     ax_trace_w = Axis(g_ecdf[1, 1],
-            halign=0.22, valign=0.85, width=Relative(0.45), height=Relative(0.5),
+            halign=0.3, valign=0.8, width=Relative(0.45), height=Relative(0.5),
             xticklabelsize=ticklabelsize*.9, yticklabelsize=ticklabelsize*.9,
             xlabel=L"\text{sim. time (h)}", xlabelsize=labelsize*.9,
             ylabel=L"\text{activity (Hz)}", ylabelsize=labelsize*.9,
-            xticks=([5_000., 8_600., 12_200., 15_800., 19_400.], [L"0", L"1", L"2", L"3", L"4"]),
-            yticks=([3., 40., 80.], [L"\textbf{3}", L"40", L"80"]),
-            limits=(3_000, 22_000, 0., 94.))
-    #
-    vspan!(ax_trace_w, -1., 5_000., ymin=0., ymax=1., color=(:gray, .15))
-    text!(ax_trace_w, 5_100., 15., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
+            xticks=([0., 2., 4., 6.], [L"0", L"2", L"4", L"6"]),
+            yticks=([3., 50., 100., 150.], [L"\textbf{3}", L"50", L"100", L"150"]),
+            limits=(-.9, 6.2, 0., 160.))
+    
+    vspan!(ax_trace_w, -2., 0., ymin=0., ymax=1., color=(:gray, .15))
+    text!(ax_trace_w, 0., 10., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
     for sim in 1:Nsim
         lines!(ax_trace_w, x_bins, trace_w[:, sim], color=w_color[sim], linewidth=linewidth)
     end
     hlines!(ax_trace_w, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-    ax_ecdf_wo = Axis(g_ecdf[1, 2], xlabel=L"\text{synaptic size (a.u.)}", xlabelsize=labelsize,
-            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-            xticks=([1e-7, 1e-5, 1e-3, 1e-1, 1], [L"10^{-7}", L"10^{-5}", L"10^{-3}", L"10^{-1}", L"10^{0}"]),
-            limits=(0.99e-8, .8, -0.01, 1.01),
-            xscale=log10)
+    #
+    ax_ecdf_wo = Axis(g_ecdf[2, 1], xlabel=L"\text{synaptic size (a.u.)}", xlabelsize=labelsize,
+            ylabel=L"\text{cumulative dist.}", ylabelsize=labelsize, ylabelpadding=30,
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, xscale=log10,
+            xticks=([1e-5, 1e-3, 1e-1, 1e1], [L"10^{-5}", L"10^{-3}", L"10^{-1}", L"10^{1}"]),
+            yticks=([0., .5, 1.], [L"0", L"0.5", L"1.0"]),
+            limits=(8.e-6, 20., -0.01, 1.01))
     #
     for c in 1:length(comps)
-        ecdfplot!(ax_ecdf_wo, ecdf_wo[:, c], color=wo_color[c], linewidth=linewidth, label=L"\text{w/o}")
-    end    
+        ecdfplot!(ax_ecdf_wo, ecdf_wo[:, c] ./ mean(ecdf_wo[:, c]), color=wo_color[c], linewidth=linewidth, label=L"\text{w/o}")
+    end
     ecdfplot!(ax_ecdf_wo, wo_vals, color=(:green3, 1.), linewidth=linewidth*1.2)    
-    ax_trace_wo = Axis(g_ecdf[1, 2], 
-            halign=0.22, valign=0.85, width=Relative(0.45), height=Relative(0.5),
+    ax_trace_wo = Axis(g_ecdf[2, 1], 
+            halign=0.3, valign=0.8, width=Relative(0.45), height=Relative(0.5),
             xlabel=L"\text{sim. time (h)}", xlabelsize=labelsize*.9,
             ylabel=L"\text{activity (Hz)}", ylabelsize=labelsize*.9,
             xticklabelsize=ticklabelsize*.9, yticklabelsize=ticklabelsize*.9,
-            xticks=([5_000., 8_600., 12_200., 15_800., 19_400.], [L"0", L"1", L"2", L"3", L"4"]),
-            yticks=([3., 30., 60.], [L"\textbf{3}", L"30", L"60"]),
-            limits=(3_000, 22_000, 0., 74.))
+            xticks=([0., 2., 4., 6.], [L"0", L"2", L"4", L"6"]),
+            yticks=([3., 50., 100., 150.], [L"\textbf{3}", L"50", L"100", L"150"]),
+            limits=(-.9, 6.2, 0., 160.))
     #
-    vspan!(ax_trace_wo, -1., 5_000., ymin=0., ymax=1., color=(:gray, .15))
-    text!(ax_trace_wo, 5_100., 12., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
+    vspan!(ax_trace_wo, -2., 0., ymin=0., ymax=1., color=(:gray, .15))
+    text!(ax_trace_wo, 0., 8., text=L"\text{no STDP}", rotation=.5*π, fontsize=textsize*.8, color=:gray20)
     for sim in 1:Nsim
         lines!(ax_trace_wo, x_bins, trace_wo[:, sim], color=wo_color[sim], linewidth=linewidth)
     end
     hlines!(ax_trace_wo, 3, linestyle=:dash, linewidth=linewidth, color=(:gray, 1.))
-
-    linkyaxes!(ax_ecdf_w, ax_ecdf_wo)
-    hideydecorations!(ax_ecdf_wo, grid=false, ticks=false, label=true, ticklabels=true)
-
-    ###############################################
-    ### 3.c. Compartments: Mean and variance
-    ###############################################
-    means_w = data_w["data/means"]
-    means_wo = data_wo["data/means"]
-
-    vars_w = data_w["data/vars"]
-    vars_wo = data_wo["data/vars"]
-
-    x_vals = copy(comps)
-
-
-    ax_means = Axis(g_stats[2, 1], xlabel=L"\text{# compartments}", xlabelsize=labelsize,
-            ylabel=L"\mu \times 10^{-2} \text{ (a.u.)}", ylabelsize=labelsize,  ylabelpadding=30,
-            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, aspect=AxisAspect(2.3),
-            xticks=([1, 50, 100, 150, 200], [L"1", L"50", L"100", L"150", L"200"]),
-            yticks=([0.02, .025, .03], [L"2", L"2.5", L"3"]),
-            limits=(.5, 200.5, 0.015, 0.035))
     #
-    lines!(ax_means, x_vals, means_w, color=(w_color[end], .9), linewidth=linewidth, label=L"\text{w/}")
-    lines!(ax_means, x_vals, means_wo, color=(wo_color[end], .9), linewidth=linewidth, label=L"\text{w/o}")
-    ax_vars = Axis(g_stats[2, 1],
-            yaxisposition=:right, aspect=AxisAspect(2.3),  ylabelpadding=30,
-            ylabel=L"\sigma \times 10^{-2} \text{ (a.u.)}", ylabelsize=labelsize,
-            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-            yticks=([0.02, .025, .03], [L"2", L"2.5", L"3"]),
-            limits=(.5, 200.5, 0.015, 0.035))
-    #
-    lines!(ax_vars, x_vals, sqrt.(vars_w), color=(w_color[end], .9), linewidth=linewidth, linestyle=:dot, label=L"\text{w/}")
-    lines!(ax_vars, x_vals, sqrt.(vars_wo), color=(wo_color[end], .9), linewidth=linewidth, linestyle=:dot, label=L"\text{w/o}")
-    linkxaxes!(ax_means, ax_vars)
-    hidexdecorations!(ax_vars, grid=false, ticks=false, label=true, ticklabels=true)
-    Legend(g_stats[1, 1],
-        [LineElement(linewidth=linewidth, color=(:ivory4, 1.)),
-         LineElement(linewidth=linewidth, linestyle=:dot, color=(:ivory4, 1.))],
-        [L"μ", L"σ"],
-        orientation=:horizontal,
-        labelsize=legendlabelsize,
-        patchsize=(linewidth*8, linewidth*8),
-        nbanks=1, valign=1.5,
-        halign=.15,
-        colgap=30, rowgap=30,
-        padding=(20, 20, 20, 20),
-        tellheight=false,
-        tellwidth=false
-    )
-    rowsize!(g_stats, 1, Relative(0.05))
-    rowgap!(g_stats, 1, Relative(-0.05))
+
+    linkxaxes!(ax_ecdf_w, ax_ecdf_wo)
+    hidexdecorations!(ax_ecdf_w, grid=false, ticks=false, label=true, ticklabels=true)
+    translate!(ax_trace_w.scene, 0, 0, 100)
+    translate!(ax_trace_wo.scene, 0, 0, 100)
+    translate!(ax_trace_w.blockscene, 0, 0, 100)
+    translate!(ax_trace_wo.blockscene, 0, 0, 100)
+    rowgap!(g_ecdf, 1, Relative(-0.1))
+
     ###############################################
-    ### 3.d. Compartments: Wasserstein
+    ### 5.b. Compartments: Wasserstein
     ###############################################
     w1_w = data_w["data/wasserstein-1"]
     w2_w = data_w["data/wasserstein-2"]
 
     w1_wo = data_wo["data/wasserstein-1"]
     w2_wo = data_wo["data/wasserstein-2"]
+    x_vals = copy(comps)
 
-    ax_wass = Axis(g_wass[2, 1], xlabel=L"\text{# compartments}", xlabelsize=labelsize, ylabelpadding=30,
-            ylabel=L"\text{cdf distance} \times 10^{-3} \text{(a.u.)}", ylabelsize=labelsize,
-            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, aspect=AxisAspect(2.3),
-            xticks=([1, 50, 100, 150, 200], [L"1", L"50", L"100", L"150", L"200"]),
-            yticks=([.005, .01, .015], [L"5", L"10", L"15"]),
-            limits=(.5, 200.5, 0.001, 0.018))
+    ax_wass = Axis(g_wass[2, 1], xlabel=L"\text{# compartments}", xlabelsize=labelsize, ylabelpadding=20,
+            ylabel=L"\text{cdf distance (a.u.)}", ylabelsize=labelsize, xscale=log10,
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
+            xticks=([1, 10, 100, 1000], [L"10^0", L"10^1", L"10^2", L"10^3"]),
+            yticks=([0., 0.5, 1, 1.5, 2, 2.5, 3.], [L"0.0", L"0.5", L"1.0", L"1.5", L"2.0", L"2.5", L"3.0"]),
+            limits=(nothing, nothing, -0.05, 2.6))
     #
     lines!(ax_wass, x_vals, w1_w, color=(w_color[end], .9), linewidth=linewidth, label=L"\text{w/}")
     lines!(ax_wass, x_vals, w1_wo, color=(wo_color[end], .9), linewidth=linewidth, label=L"\text{w/o}")
@@ -1370,8 +1532,8 @@ function makeFigure3()
         orientation=:horizontal,
         labelsize=legendlabelsize,
         patchsize=(linewidth*8, linewidth*8),
-        nbanks=1, valign=1.5,
-        halign=.18,
+        nbanks=1, valign=1.3,
+        halign=.95,
         colgap=30, rowgap=30,
         padding=(20, 20, 20, 20),
         tellheight=false,
@@ -1381,28 +1543,137 @@ function makeFigure3()
     rowgap!(g_wass, 1, Relative(-0.05))
 
     ###############################################
-    ### 3.d. Compartments: Lesion
+    ### 5.c. Compartments: cv of synaptic weights
     ###############################################
-    data = joinpath(datadir(), "paper", "numeric_lesion")
+    n_first = 2         # Synapses in the smallest compartment
+    skew = 2.           # Growth exponent of the compartment sizes
+    Ne = 10_000         # Excitatory inputs
+
+    # Index range of compartment c, for a layout with C compartments
+    compRange(c, C) = begin
+        rem_syn = Ne - n_first * C
+        lo = n_first * (c - 1) + round(Int, rem_syn * ((c - 1) / C)^skew) + 1
+        hi = n_first * c + round(Int, rem_syn * (c / C)^skew)
+        lo:hi
+    end
+
+    # Mean CV across compartments of a given size, one series per compartment count
+    sizes_w = Vector{Vector{Int}}(undef, length(comps))
+    cvs_w = Vector{Vector{Float64}}(undef, length(comps))
+    sizes_wo = Vector{Vector{Int}}(undef, length(comps))
+    cvs_wo = Vector{Vector{Float64}}(undef, length(comps))
+    
+    # 95th percentile of synaptic size per compartment
+    q95_w = Vector{Vector{Float64}}(undef, length(comps))
+    q95_wo = Vector{Vector{Float64}}(undef, length(comps))
+
+    for (ci, C) in enumerate(comps)
+        data_w_full = wload(datadir(data_folder_w, sim_names_w[ci]))
+        w = data_w_full["results/weights"][1:10_000]           # Final weights, w/ capacity limit
+        data_wo_full = wload(datadir(data_folder_wo, sim_names_wo[ci]))
+        wo = data_wo_full["results/weights"][1:10_000]         # Final weights, w/o capacity limit
+        sizes_w[ci] = [length(compRange(c, C)) for c in 1:C]
+        cvs_w[ci] = [std(w[compRange(c, C)]) / mean(w[compRange(c, C)]) for c in 1:C]
+        sizes_wo[ci] = sizes_w[ci]
+        cvs_wo[ci] = [std(wo[compRange(c, C)]) / mean(wo[compRange(c, C)]) for c in 1:C]
+        q95_w[ci] = [quantile(w[compRange(c, C)], 0.95) / mean(w) for c in 1:C]
+        q95_wo[ci] = [quantile(wo[compRange(c, C)], 0.95) / mean(wo) for c in 1:C]
+    end
+
+    ax_ranges = Axis(g_ranges[1, 1],
+            xlabel=L"\text{\# compartments}", xlabelsize=labelsize,
+            ylabel=L"\text{compartment size}", ylabelsize=labelsize, ylabelpadding=30,
+            xticks=([1, 10, 100, 1000], [L"10^0", L"10^1", L"10^2", L"10^3"]),
+            yticks=([1, 10, 100, 1_000, 10_000], [L"10^0", L"10^1", L"10^2", L"10^3", L"10^4"]),
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
+            xscale=log10, yscale=log10,
+            limits=(0.9, 4500., 0.999, 11_000.))
+    #
+    for ci in eachindex(comps)
+        y_lo, y_hi = minimum(sizes_w[ci]), maximum(sizes_w[ci])
+        x_tick = comps[ci] * 0.06                   # Half-width of the end ticks, scaled for the log axis
+        lines!(ax_ranges, [comps[ci], comps[ci]], [y_lo, y_hi], linewidth=linewidth*1.1, color=w_color[ci])
+        lines!(ax_ranges, [comps[ci] - x_tick, comps[ci] + x_tick], [y_lo, y_lo], linewidth=linewidth*.8, color=:black)
+        lines!(ax_ranges, [comps[ci] - x_tick, comps[ci] + x_tick], [y_hi, y_hi], linewidth=linewidth*.8, color=:black)
+    end
+
+    linkxaxes!(ax_ranges, ax_wass)
+    hidexdecorations!(ax_wass, grid=false, ticks=false, label=true, ticklabels=false)
+
+    ###############################################
+    ### 5.c. Compartments: cv of synaptic weights
+    ###############################################
+
+    ax_cv_w = Axis(g_cv_weights[1, 1], xscale=log10,
+            ylabel=L"\text{cv}", ylabelsize=labelsize, ylabelpadding=30,
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
+            yticks=([0., 1., 2., 3., 4.], [L"0", L"1", L"2", L"3", L"4"]),
+            xticks=([1, 10, 100, 1000, 10_000], [L"10^0", L"10^1", L"10^2", L"10^3", L"10^4"]))
+    #
+    for ci in eachindex(comps)
+        scatter!(ax_cv_w, sizes_wo[ci], cvs_wo[ci], color=wo_color[ci], markersize=markersize*.4)
+        scatter!(ax_cv_w, sizes_w[ci], cvs_w[ci], color=w_color[ci], markersize=markersize*.4)
+    end
+    #
+    ax_cv_wo = Axis(g_cv_weights[2, 1],
+            xlabel=L"\text{compartment size}", xlabelsize=labelsize, xscale=log10,
+            ylabel=L"95\text{th pct. (a.u.)}", ylabelsize=labelsize*.9, ylabelpadding=30,
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
+            yticks=([2., 4., 6.], [L"2", L"4", L"6"]),
+            xticks=([1, 10, 100, 1000, 10_000], [L"10^0", L"10^1", L"10^2", L"10^3", L"10^4"]),
+            limits=(nothing, nothing, .5, 7.4))
+    #
+    for ci in eachindex(comps)
+        scatter!(ax_cv_wo, sizes_wo[ci], q95_wo[ci], color=wo_color[ci], markersize=markersize*.4)
+        scatter!(ax_cv_wo, sizes_w[ci], q95_w[ci], color=w_color[ci], markersize=markersize*.4)
+    end
+    hidexdecorations!(ax_cv_w, grid=false, ticks=false, label=true, ticklabels=true)
+    
+    ###############################################
+    ### 5.f. Compartments: Lesion - illustration
+    ###############################################
+    img_illus = load(assetpath(joinpath(datadir(), "model_illustration/figure_5D.png")))
+
+    ax_illus = Axis(g_illus[1, 1], aspect=DataAspect(),
+                xautolimitmargin = (0, 0),
+                yautolimitmargin = (0, 0))
+    image!(ax_illus, rotr90(img_illus))
+
+    hidespines!(ax_illus)
+    hidedecorations!(ax_illus)
+
+    ###############################################
+    ### 5.e. Compartments: Lesion
+    ###############################################
+    data = joinpath(datadir(), "paper", "paper_lesion")
 
     ###########################################################################
     # --- Load model data ---
-    data_folder = joinpath(data, "prune_100")
+    data_folder = joinpath(data, "prune_1000")
     sim_names = readdir(data_folder)
     data_les = wload(datadir(data_folder, sim_names[1]))
 
-    # Prune with 100 compartments
-    oml_pre_les = data_les["trackers/weights"][1:330, 500];
-    iml_pre_les = data_les["trackers/weights"][331:660, 500];
-    dg_pre_les = data_les["trackers/weights"][661:1000, 500];
+    Ne = 10_000
+    lay = [1:(Ne÷3), (Ne÷3 + 1):(2*(Ne÷3)), (2*(Ne÷3) + 1):Ne]   # OML, IML, DG (leftovers to DG)
 
-    oml_post_les = filter(i->i>0, data_les["trackers/weights"][1:330, end]);
-    iml_post_les = data_les["trackers/weights"][331:660, end];
-    dg_post_les = data_les["trackers/weights"][661:1000, end];
+    # Prune with 100 compartments
+    oml_pre_les = data_les["trackers/weights"][lay[1], 400];
+    iml_pre_les = data_les["trackers/weights"][lay[2], 400];
+    dg_pre_les = data_les["trackers/weights"][lay[3], 400];
+
+    oml_post_les = filter(i->i>0, data_les["trackers/weights"][lay[1], end]);
+    iml_post_les = data_les["trackers/weights"][lay[2], end];
+    dg_post_les = data_les["trackers/weights"][lay[3], end];
 
     data_pre_les = vcat(oml_pre_les, iml_pre_les, dg_pre_les);
     data_post_les = vcat(oml_post_les, iml_post_les, dg_post_les);
 
+
+    w_ref = mean(data_pre_les)                      # Pre-lesion mean, all layers
+    oml_pre_les ./= w_ref;  iml_pre_les ./= w_ref;  dg_pre_les ./= w_ref
+    oml_post_les ./= w_ref; iml_post_les ./= w_ref; dg_post_les ./= w_ref
+    data_pre_les = vcat(oml_pre_les, iml_pre_les, dg_pre_les);
+    data_post_les = vcat(oml_post_les, iml_post_les, dg_post_les);
 
     # Violin/box plot
     p_oml_les = pvalue(MannWhitneyUTest(oml_pre_les, oml_post_les))
@@ -1411,24 +1682,27 @@ function makeFigure3()
 
     @info p_oml_les, p_iml_les, p_dg_les
 
-    ax_les_les = Axis(g_lesion[1, 1], 
+    ax_les_les = Axis(g_lesion[1, 1], #aspect=AxisAspect(1.3),
             ylabel=L"\text{synaptic size (a.u.)}", ylabelsize=labelsize, ylabelpadding=30,
+            xlabel=L"\text{molecular layer}", xlabelsize=labelsize,
             xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
             xticks=([1, 2, 3], [L"\text{OML}", L"\text{IML}", L"\text{DG}"]),
-            yticks=([0., .05, .1, .15], [L"0", L"0.05", L"0.1", L"0.15"]),
-            limits=(0.5, 3.5, -0.015, 0.19,))
+            yticks=([0., 1., 2., 3., 4., 5.], [L"0", L"1", L"2", L"3", L"4", L"5"]),
+            limits=(0.5, 3.5, -0.5, 5.5))
     #
     violin!(ax_les_les, vcat(0.8 * ones(length(oml_pre_les)), 1.8*ones(length(iml_pre_les)), 2.8*ones(length(dg_pre_les))), data_pre_les, color=(colorgrad[4], 0.5), width=0.5)
     violin!(ax_les_les, vcat(1.2 * ones(length(oml_post_les)), 2.2*ones(length(iml_post_les)), 3.2*ones(length(dg_post_les))), data_post_les, color=(colorgrad[2], 0.5), width=0.5)
-    boxplot!(ax_les_les, vcat(0.8 * ones(length(oml_pre_les)), 1.8*ones(length(iml_pre_les)), 2.8*ones(length(dg_pre_les))), data_pre_les, color=colorgrad[4], whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, width=0.25, label=L"\text{pre-lesion}")
-    boxplot!(ax_les_les, vcat(1.2 * ones(length(oml_post_les)), 2.2*ones(length(iml_post_les)), 3.2*ones(length(dg_post_les))), data_post_les, color=colorgrad[2], whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, width=0.25, label=L"\text{post-lesion}")
+    boxplot!(ax_les_les, vcat(0.8 * ones(length(oml_pre_les)), 1.8*ones(length(iml_pre_les)), 2.8*ones(length(dg_pre_les))), data_pre_les, color=(colorgrad[4], 0.), strokewidth=linewidth*.7, whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, show_outliers=false, width=0.2)#, label=L"\text{pre-lesion}")
+    boxplot!(ax_les_les, vcat(1.2 * ones(length(oml_post_les)), 2.2*ones(length(iml_post_les)), 3.2*ones(length(dg_post_les))), data_post_les, color=(colorgrad[2], 0.), strokewidth=linewidth*.7, whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, show_outliers=false, width=0.2)#, label=L"\text{post-lesion}")
+    scatter!(ax_les_les, [0.], [-1.], marker=:rect, markersize=markersize*1.5, color=(colorgrad[4], 0.5), label=L"\text{pre-lesion}")
+    scatter!(ax_les_les, [0.], [-1.], marker=:rect, markersize=markersize*1.5, color=(colorgrad[2], 0.5), label=L"\text{post-lesion}")
     # Make lines with significance above the violins
-    hlines!(ax_les_les, [.14, .14, .14], xmin=[0.11, .44, .769], xmax=[.222, .555, .89], color=:black, linewidth=linewidth*.65)
-    text!(ax_les_les, [1, 2, 3], [.14, .145, 0.145], text=[plot_p(p_oml_les), plot_p(p_iml_les), plot_p(p_dg_les)], align=(:center, :bottom), color=:black, fontsize=textsize*.8)
+    hlines!(ax_les_les, [4.5, 4.5, 4.5], xmin=[0.11, .44, .769], xmax=[.222, .555, .89], color=:black, linewidth=linewidth*.65)
+    text!(ax_les_les, [1, 2, 3], [4.5, 4.6, 4.6], text=[plot_p(p_oml_les), plot_p(p_iml_les), plot_p(p_dg_les)], align=(:center, :bottom), color=:black, fontsize=textsize*.8)
     axislegend(ax_les_les, position=(.99, .99), colgap=40, labelsize=legendlabelsize, patchsize=(linewidth*10, linewidth*10), merge=true, nbanks=2)
 
     ###############################################
-    ### 3.e. Compartments: Lesion - controls
+    ### 5.f. Compartments: Lesion - controls
     ###############################################
     # --- Load model data ---
     data_folder = joinpath(data, "control")
@@ -1440,22 +1714,22 @@ function makeFigure3()
     data_one = wload(datadir(data_folder, sim_names[1]))
 
     # No pruning
-    oml_pre_ctr_mu = mean(data_ctr["trackers/weights"][1:330, 500]);
-    iml_pre_ctr_mu = mean(data_ctr["trackers/weights"][331:660, 500]);
-    dg_pre_ctr_mu = mean(data_ctr["trackers/weights"][661:1000, 500]);
+    oml_pre_ctr_mu = mean(data_ctr["trackers/weights"][lay[1], 400]);
+    iml_pre_ctr_mu = mean(data_ctr["trackers/weights"][lay[2], 400]);
+    dg_pre_ctr_mu = mean(data_ctr["trackers/weights"][lay[3], 400]);
 
-    oml_post_ctr_mu = mean(filter(i->i>0, data_ctr["trackers/weights"][1:330, end]));
-    iml_post_ctr_mu = mean(data_ctr["trackers/weights"][331:660, end]);
-    dg_post_ctr_mu = mean(data_ctr["trackers/weights"][661:1000, end]);
+    oml_post_ctr_mu = mean(data_ctr["trackers/weights"][lay[1], end]);
+    iml_post_ctr_mu = mean(data_ctr["trackers/weights"][lay[2], end]);
+    dg_post_ctr_mu = mean(data_ctr["trackers/weights"][lay[3], end]);
 
     # Prune with 1 compartment
-    oml_pre_one_mu = mean(data_one["trackers/weights"][1:333, 500]);
-    iml_pre_one_mu = mean(data_one["trackers/weights"][334:666, 500]);
-    dg_pre_one_mu = mean(data_one["trackers/weights"][667:1000, 500]);
+    oml_pre_one_mu = mean(data_one["trackers/weights"][lay[1], 400]);
+    iml_pre_one_mu = mean(data_one["trackers/weights"][lay[2], 400]);
+    dg_pre_one_mu = mean(data_one["trackers/weights"][lay[3], 400]);
 
-    oml_post_one_mu = mean(filter(i->i>0, data_one["trackers/weights"][1:333, end]));
-    iml_post_one_mu = mean(data_one["trackers/weights"][334:666, end]);
-    dg_post_one_mu = mean(data_one["trackers/weights"][667:1000, end]);
+    oml_post_one_mu = mean(data_one["trackers/weights"][lay[1], end]);
+    iml_post_one_mu = mean(data_one["trackers/weights"][lay[2], end]);
+    dg_post_one_mu = mean(data_one["trackers/weights"][lay[3], end]);
 
     # Prepare data
     plot_data_ctr = [oml_pre_ctr_mu oml_post_ctr_mu;
@@ -1468,13 +1742,17 @@ function makeFigure3()
     #
     colors = [colorgrad[5], colorgrad[9]]       # [control, one]
     markers = [:circle, :rect, :utriangle]      # [OML, IML, DG]
+
+    # normalize to pre-lesion mean
+    plot_data_ctr = plot_data_ctr ./ plot_data_ctr[:, 1]
+    plot_data_one = plot_data_one ./ plot_data_one[:, 1]
     
     ax_ctr_one = Axis(g_controls[1, 1], aspect=AxisAspect(.8), xlabel=L"\text{time relative to lesion}", xlabelsize=labelsize,
-            ylabel=L"\text{mean size} \times 10^{-2} \text{ (a.u.)}", ylabelsize=labelsize,
+            ylabel=L"\text{mean size (a.u.)}", ylabelsize=labelsize,
             xticklabelsize=labelsize, yticklabelsize=ticklabelsize,
             xticks=([1, 2], [L"\text{pre}", L"\text{post}"]), ylabelpadding=40,
-            yticks=([0, .01, .02, .03], [L"0", L"1", L"2", L"3"]),
-            limits=(0.7, 2.3, -.007, .031))
+            yticks=([.8, 1., 1.2, 1.4], [L"0.8", L"1.0", L"1.2", L"1.4"]),
+            limits=(0.7, 2.3, .75, 1.45))
     #
     for cat in 1:3
         lines!(ax_ctr_one, [1, 2], plot_data_one[cat, :], color=colors[2], linewidth=linewidth)
@@ -1482,11 +1760,11 @@ function makeFigure3()
     end
     
     ax_ctr = Axis(g_controls[1, 1], yaxisposition=:right, aspect=AxisAspect(.8),
-            ylabel=L"\text{mean size} \times 26 \times 10^{-3} \text{ (a.u.)}", ylabelsize=labelsize,
+            ylabel=L"\text{mean size (a.u.)}", ylabelsize=labelsize,
             xticklabelsize=labelsize, yticklabelsize=ticklabelsize,
             xticks=([1, 2], [L"\text{pre}", L"\text{post}"]), ylabelpadding=40,
-            yticks=([.02644, .02650, .02656, .02662], [L"44", L"50", L"56", L"62"]),
-            limits=(0.7, 2.3, .026399, .026626))
+            yticks=([1., 1.01, 1.02], [L"1.0", L"1.01", L"1.02"]),
+            limits=(0.7, 2.3, .993, 1.025))
     #
     for cat in 1:3
         yvals = plot_data_ctr[cat, :]
@@ -1498,34 +1776,37 @@ function makeFigure3()
     hideydecorations!(ax_ctr, grid=true, ticks=false, label=false, ticklabels=false)
 
     ###############################################
-    ### 3.a. Legend
+    ### 5.a-c. Legend
     ###############################################
     labels_leg = [L"%$(x)" for x in x_vals]
     minorcbticks = collect(range(0, 1, length=length(x_vals)))
-    tick_indices = [1, 5, 10, 14, 19, 23]
+    tick_indices = [1, 5, 10, 15, 21, 26]
     Colorbar(g_legend[2, 1],
         colormap=w_color,
         minorticks=minorcbticks, minorticksvisible=true,
         ticks=(minorcbticks[tick_indices], labels_leg[tick_indices]),
         ticklabelsize=ticklabelsize,
-        label=L"\textbf{w/ upper bound}", labelsize=labelsize,
+        label=L"\textbf{with RDP}", labelsize=labelsize*.9,
         vertical=false, size=colorbarsize,
-        tellwidth=false, tellheight=false, width=Relative(.8)
+        tellwidth=false, tellheight=false, width=Relative(.85)
     )
     Colorbar(g_legend[3, 1],
         colormap=wo_color,
         minorticks=minorcbticks, minorticksvisible=true,
         ticks=(minorcbticks[tick_indices], labels_leg[tick_indices]),
         ticklabelsize=ticklabelsize,
-        label=L"\textbf{w/o upper bound}", labelsize=labelsize,
+        label=L"\textbf{without RDP}", labelsize=labelsize*.9,
         vertical=false, size=colorbarsize,
-        tellwidth=false, tellheight=false, width=Relative(.8)
+        tellwidth=false, tellheight=false, width=Relative(.85)
     )
     Label(g_legend[4, 1], text=L"\text{# of compartments}", fontsize=labelsize, tellwidth=false, tellheight=false)
-    rowgap!(g_legend, 2, Relative(0.1))
-
+    rowgap!(g_legend, 1, Relative(-0.3))
+    rowgap!(g_legend, 2, Relative(0.5))
+    rowgap!(g_legend, 3, Relative(0.7))
+    rowsize!(g_legend, 1, Relative(0.001))
+    
     ###############################################
-    ### 3.e. Legend
+    ### 5.f. Legend
     ###############################################
     color_elem = [MarkerElement(marker=:circle, color=(colorgrad[5], 1), strokecolor=:transparent, markersize=markersize*2.),
                   MarkerElement(marker=:circle, color=(colorgrad[9], 1), strokecolor=:transparent, markersize=markersize*2.)]
@@ -1536,17 +1817,16 @@ function makeFigure3()
     #
     Legend(g_legend2[1, 1],
         [color_elem],
-        [[L"\text{no pruning}", L"\text{sinlge compartment}"]],
+        [[L"\text{no pruning}", L"\text{single compartment}"]],
         [L"\textbf{control case}"],
         orientation=:vertical,
         labelsize=legendlabelsize,
         titleposition=:top, titlesize=labelsize, titlevalign=:top,
         patchsize=(linewidth*8, linewidth*8),
-        nbanks=1, framevisible=false,
-        # valign=1.5, halign=.15,
+        nbanks=2, framevisible=false,
         colgap=30, rowgap=30,
         groupgap=50,
-        padding=(20, 20, 20, 20),
+        padding=(20, 20, 20, 30),
         tellheight=false,
         tellwidth=false
     )
@@ -1561,56 +1841,69 @@ function makeFigure3()
         nbanks=3, framevisible=false,
         colgap=40, rowgap=30,
         groupgap=50,
-        padding=(20, 20, 20, 20),
+        padding=(20, 20, 20, 140),
         tellheight=false,
         tellwidth=false
     )
-    rowgap!(g_legend2, 1, Relative(-0.1))
+    rowgap!(g_legend2, 1, Relative(-0.05))
 
     ###########################################################################
     # Add subplot labels
-    Label(g_legend[1, 1, TopLeft()], L"\textbf{a}",
+    Label(g_ecdf[1, 1, TopLeft()], L"\textbf{a}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 200, 5, 0),
+        halign=:right)
+    #
+    Label(g_wass[1, 1, TopLeft()], L"\textbf{b}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 200, 5, 0),
+        halign=:right)
+    #
+    Label(g_ranges[1, 1, TopLeft()], L"\textbf{c}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 200, 5, 0),
+        halign=:right)
+    #
+    Label(g_cv_weights[1, 1, TopLeft()], L"\textbf{d}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 100, 5, 0),
+        halign=:right)
+    #
+    Label(g_illus[1, 1, TopLeft()], L"\textbf{e}",
         fontsize=subplotlabelsize,
         font=:bold,
         padding=(0, 150, 5, 0),
         halign=:right)
     #
-    Label(g_stats[1, 1, TopLeft()], L"\textbf{b}",
+    Label(g_lesion[1, 1, TopLeft()], L"\textbf{f}",
         fontsize=subplotlabelsize,
         font=:bold,
-        padding=(0, 150, 5, 0),
+        padding=(0, 180, 5, 0),
         halign=:right)
     #
-    Label(g_wass[1, 1, TopLeft()], L"\textbf{c}",
+    Label(g_controls[1, 1, TopLeft()], L"\textbf{g}",
         fontsize=subplotlabelsize,
         font=:bold,
-        padding=(0, 150, 5, 0),
+        padding=(0, 200, 5, 0),
         halign=:right)
     #
-    Label(g_lesion[1, 1, TopLeft()], L"\textbf{d}",
-        fontsize=subplotlabelsize,
-        font=:bold,
-        padding=(0, 150, 5, 0),
-        halign=:right)
-    #
-    Label(g_controls[1, 1, TopLeft()], L"\textbf{e}",
-        fontsize=subplotlabelsize,
-        font=:bold,
-        padding=(0, 150, 5, 0),
-        halign=:right)
-    #
-
+    colsize!(fig.layout, 24, Relative(0.001))
     # Row gaps
-    rowgap!(fig.layout, 2, Relative(0.02))
-    rowgap!(fig.layout, 4, Relative(0.05))
+    rowgap!(fig.layout, 5, Relative(0.001))
+    rowgap!(fig.layout, 10, Relative(0.08))
+    rowgap!(fig.layout, 17, Relative(0.02))
     # Column gaps
-    colgap!(fig.layout, 4, Relative(0.05))
+    colgap!(fig.layout, 10, Relative(0.025))
+    colgap!(fig.layout, 11, Relative(0.025))
+    colgap!(fig.layout, 23, Relative(0.025))
+    colgap!(fig.layout, 24, Relative(0.025))
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("figure_3.png")), fig)
-    # (!isdir(save_path)) && (mkpath(save_path))
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("figure_3.tiff")), img)
+    save(joinpath(save_path, string("figure_5.png")), fig)
 end
 
 
@@ -1618,12 +1911,12 @@ end
 ####################################################################
 ####################################################################
 ####################################################################
-# ___________ --- Figure 2 - Numerical simulations --- ___________ #
+# _____________ --- Supplementary Figures below --- ______________ #
 ####################################################################
 ####################################################################
 ####################################################################
 
-function makeSuppl1()
+function makeSuppl_lognormality()
     fig = Figure(size=(1080, 720), figure_padding=50)
 
     # Define text size parameters
@@ -1656,65 +1949,16 @@ function makeSuppl1()
               yticks=([0., .2, .4, .6], [L"0", L"0.2", L"0.4", L"0.6"]), yticklabelsize=ticklabelsize,
               limits=(-11.7, -5.5, 0, 0.79))
     #
-    hist!(ax, lnw_pool, normalization=:pdf, bins=100, color=(:steelblue, 0.4), label=L"\text{empirical } \ln \tilde{w}_i")
+    hist!(ax, lnw_pool, normalization=:pdf, bins=200, color=(:steelblue, 0.4), label=L"\text{empirical } \ln \tilde{w}_i")
     lines!(ax, x, pdf.(fw, x), linewidth=linewidth, color=:red, label=L"\text{fitted } \mathcal{N}(\mu_{\ln \tilde{w}},\, \sigma_{\ln \tilde{w}}^2)")
     axislegend(ax, position=:rt, labelsize=legendlabelsize, framevisible=false, patchsize=(linewidth*8, linewidth*8))
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("supp_fig_1.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("supp_fig_1.tiff")), img)
-end
-
-function makeSuppl2()
-    fig = Figure(size=(1080, 720), figure_padding=50)
-
-    # Define text size parameters
-    labelsize = 42
-    ticklabelsize = 28
-    legendlabelsize = 38
-
-    # Define style parameters
-    linewidth = 4
-
-    ###############################################
-    ### FW approximation of I_z distribution
-    ###############################################
-    # --- Load data
-    folder_name = "monteCarlo"
-    save_folder = datadir("paper", folder_name)
-    save_name = "approximation"
-    fid = h5open(joinpath(save_folder, save_name), "r")
-    dr = read(fid["data/input_drive"])
-    close(fid)
-
-    save_name = "approx_statistics"
-    fid = h5open(joinpath(save_folder, save_name), "r")
-    mu_I = read(fid["data/mu_I"])
-    sigma_I = read(fid["data/sigma_I"])
-    close(fid)
-
-    fw_dist = LogNormal(mu_I, sigma_I)
-    x_vals = range(quantile(dr, 0.001), quantile(dr, 0.999), length=600)
-
-    ax_approx = Axis(fig[1, 1],
-                xlabel=L"I = \sum_i x_i \tilde{w}_i", xlabelsize=labelsize,
-                ylabel=L"\text{density}", ylabelsize=labelsize,
-                xticks=([32, 34, 36, 38], [L"32", L"34", L"36", L"38"]), xticklabelsize=ticklabelsize,
-                yticks=([0.1, 0.3, 0.5, 0.7], [L"0.1", L"0.3", L"0.5", L"0.7"]), yticklabelsize=ticklabelsize,
-                limits=(31.7, 37.3, 0., 0.8))
-    hist!(ax_approx, dr, normalization=:pdf, bins=300, alpha=.8, color=cm50[43], label=L"\text{empirical dist.}")
-    lines!(ax_approx, x_vals, pdf.(fw_dist, x_vals); linewidth=linewidth, color=cm50[22], label=L"\text{FW approximation}")
-    axislegend(ax_approx, position=:rt, labelsize=legendlabelsize, patchsize=(linewidth*5, linewidth*5), framevisible=false)
-
-    (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("supp_fig_2.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("supp_fig_3.tiff")), img)
+    save(joinpath(save_path, string("supp_lognormality.png")), fig)
 end
 
 
-function makeSuppl3()
+function makeSuppl_std_preservation()
     fig = Figure(size=(1080, 720), figure_padding=50)
     
     # Define text size parameters
@@ -1772,87 +2016,398 @@ function makeSuppl3()
     end
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("supp_fig_3.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("supp_fig_3.tiff")), img)
+    save(joinpath(save_path, string("supp_std_preservation.png")), fig)
 end
 
-function makeSuppl4()
-    fig = Figure(size=(1080, 520), figure_padding=50)
-    g_dist = fig[1, 1] = GridLayout()
-    
+function makeSuppl_inputDrive()
+    fig = Figure(size=(1080, 720), figure_padding=50)
+
     # Define text size parameters
     labelsize = 42
     ticklabelsize = 28
+    legendlabelsize = 38
 
     # Define style parameters
     linewidth = 4
 
-    ############################################### 
-    ### Low synaptic bound: Runaway distr.
     ###############################################
-    data = joinpath(datadir(), "paper", "numeric_stdp_homeostasis")
+    ### FW approximation of I_z distribution
+    ###############################################
+    # --- Load data
+    folder_name = "monteCarlo"
+    save_folder = datadir("paper", folder_name)
+    save_name = "approximation"
+    fid = h5open(joinpath(save_folder, save_name), "r")
+    dr = read(fid["data/input_drive"])
+    close(fid)
 
-    ###########################################################################
-    # --- Load model data ---
-    data_folder = joinpath(data, "critical")
+    save_name = "approx_statistics"
+    fid = h5open(joinpath(save_folder, save_name), "r")
+    mu_I = read(fid["data/mu_I"])
+    sigma_I = read(fid["data/sigma_I"])
+    close(fid)
+
+    fw_dist = LogNormal(mu_I, sigma_I)
+    x_vals = range(quantile(dr, 0.001), quantile(dr, 0.999), length=600) # was 600
+
+    ax_approx = Axis(fig[1, 1],
+                xlabel=L"I = \sum_i x_i \tilde{w}_i", xlabelsize=labelsize,
+                ylabel=L"\text{density}", ylabelsize=labelsize,
+                xticks=([32, 34, 36, 38], [L"32", L"34", L"36", L"38"]), xticklabelsize=ticklabelsize,
+                yticks=([0.1, 0.3, 0.5, 0.7], [L"0.1", L"0.3", L"0.5", L"0.7"]), yticklabelsize=ticklabelsize,
+                limits=(31.7, 37.3, 0., 0.8))
+    hist!(ax_approx, dr, normalization=:pdf, bins=1000, alpha=.8, color=cm50[43], label=L"\text{empirical dist.}")
+    lines!(ax_approx, x_vals, pdf.(fw_dist, x_vals); linewidth=linewidth, color=cm50[22], label=L"\text{FW approximation}")
+    axislegend(ax_approx, position=:rt, labelsize=legendlabelsize, patchsize=(linewidth*5, linewidth*5), framevisible=false)
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("supp_inputDrive.png")), fig)
+end
+
+function makeSuppl_boxPlots()
+    fig = Figure(size=(1080, 720), figure_padding=50)
+
+    g_boxpl = fig[1, 1] = GridLayout()
+
+    # Define text size parameters
+    labelsize = 42
+    ticklabelsize = 28
+    legendlabelsize = 38
+
+    # Define style parameters
+    markersize = 18
+    linewidth = 4
+
+    # Define colors
+    colors_ttx = [(colorgrad_dull[3], 1.), (colorgrad[4], 1.), (colorgrad[5], 1.)]      # top, mid, bottom
+    colors_ttx_y = [(colorgrad_dull[3], .4), (colorgrad[4], .4), (colorgrad[5], .4)]
+
+    ###############################################
+    ### S4.a. Load the fitted timescale pairs
+    ###############################################
+    # Returns (τ_y, τ_ρ) in hours for one grid-search result file
+    loadFit(folder_name, save_name) = begin
+        save_folder = datadir("cluster", folder_name)
+        fid = h5open(joinpath(save_folder, save_name), "r")
+        results = read(fid["results/result"])
+        tes = read(fid["results/tau_e"])
+        tas = read(fid["results/tau_a"])
+        close(fid)
+        # Collect the indices of the data points of interest
+        N_data_points = count(results .> 0)
+        indices_te = zeros(Int, N_data_points)
+        indices_ta = zeros(Int, N_data_points)
+        indx = 1
+        for tai in eachindex(tas)
+            for tei in eachindex(tes)
+                (results[tei, tai] == 0) && (continue)
+                indices_te[indx] = tei
+                indices_ta[indx] = tai
+                indx += 1
+            end
+        end
+        # Find only the meaningful indices (mean across y axis)
+        x = zeros(length(unique(indices_ta)))
+        y = zeros(length(x))
+        indx = 1
+        for (ii, tai) in enumerate(unique(indices_ta))
+            indxs_a = findall(i->i==tai, indices_ta)
+            x[ii] = tas[tai]
+            y[ii] = mean(tes[indices_te[indx:(indx+length(indxs_a)-1)]])
+            indx = indx + length(indxs_a)
+        end
+        (x ./ 3_600_000., y ./ 3_600_000.)
+    end
+
+    x_local, y_local = loadFit("Ibata", "fitted_params_Ibata_soma_highres")
+    x_bath, y_bath = loadFit("Ibata", "fitted_params_Ibata_bath_highres")
+    x_tur, y_tur = loadFit("turrigiano", "fitted_params_Turrigiano")
+
+    ###############################################
+    ### S4.b. Boxplot of τ_y and τ_ρ per case
+    ###############################################
+    ax_boxpl = Axis(g_boxpl[1, 1],
+            ylabel=L"\text{timescale (h)}", ylabelsize=labelsize,
+            xticks=([1, 2, 3], [L"\text{w/ astr. (somatic)}", L"\text{w/ astr. (bath)}", L"\text{w/o astr. (bath)}"]), xticklabelsize=ticklabelsize,
+            yticks=([1., 10., 100.], [L"10^0", L"10^1", L"10^2"]),
+            yticklabelsize=ticklabelsize, yscale=log10,
+            limits=(0.71, 3.29, 0.15, 250.))
+    #
+    boxplot!(ax_boxpl, vcat(.89*ones(length(x_local)), 1.89*ones(length(x_bath)), 2.89*ones(length(x_tur))),
+            [x_local; x_bath; x_tur],
+            color=vcat(fill(colors_ttx_y[1], length(x_local)), fill(colors_ttx_y[2], length(x_bath)), fill(colors_ttx_y[3], length(x_tur))),
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, width=0.25)
+    #
+    boxplot!(ax_boxpl, vcat(1.11*ones(length(y_local)), 2.11*ones(length(y_bath)), 3.11*ones(length(y_tur))),
+            [y_local; y_bath; y_tur],
+            color=vcat(fill(colors_ttx[1], length(y_local)), fill(colors_ttx[2], length(y_bath)), fill(colors_ttx[3], length(y_tur))),
+            whiskerlinewidth=linewidth*.7, medianlinewidth=linewidth*.7, width=0.25)
+    #
+    scatter!(ax_boxpl, 0.001, 0.001, marker=:rect, markersize=markersize*2., color=(:gray20, .4), label=L"\text{activity sensor, }\tau_y")
+    scatter!(ax_boxpl, 0.001, 0.001, marker=:rect, markersize=markersize*2., color=(:gray20, 1.), label=L"\text{homeostatic regulator, }\tau_\rho")
+    axislegend(ax_boxpl, position=(.05, .99), labelsize=legendlabelsize, patchlabelgap=20, padding=(20, 20, 0, 0))
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("supp_boxPlots.png")), fig)
+end
+
+function makeSuppl_meta()
+    fig = Figure(size=(1080, 720), figure_padding=50)
+
+    g_meta = fig[1, 1] = GridLayout()
+
+    # Define text size parameters
+    labelsize = 42
+    ticklabelsize = 36
+    legendlabelsize = 42
+
+    # Define style parameters
+    markersize = 18
+    linewidth = 4
+
+    ###############################################
+    ### S.a. Metaplasticity / BCM theory
+    ###############################################
+    I = 0.:0.01:2.                                  # Postsynaptic activity (a.u.)
+    θ = 1.                                          # BCM modification threshold
+    x_val = 1.                                      # Presynaptic activity
+    y_est = [.5, 1., 1.5]                           # Sensor estimates: below, at, above set-point
+    y_tar = 1.                                      # Homeostatic set-point
+
+    dW = [1 - y / y_tar for y in y_est]             # Homeostatic term 1 - y/y_T, one per case
+    dw = [(x_val * (i - θ) + j) for i in I, j in dW]    # dim1: activity, dim2: case
+
+    # Map weight change to colour (blue = LTD, red = LTP)
+    cs = cgrad(:coolwarm, 256, categorical=false);
+    color_per_dw(x) = get(cs, .5 + .5 * tanh(x))
+
+    ax_meta = Axis(g_meta[1, 1], #aspect=AxisAspect(1.9),
+            xlabel=L"\text{postsynaptic activity}", xlabelsize=labelsize,
+            ylabel=L"\text{raw weight change}", ylabelsize=labelsize,
+            xticks=([0.25, .625, 1., 1.375, 1.75], [L"\text{decreased}", L"\longleftarrow", L"\text{baseline}", L"\longrightarrow", L"\text{increased}"]),
+            yticks=([minimum(tanh.(dw)) * .53, maximum(tanh.(dw)) * .6], [L"\text{LTD}", L"\text{LTP}"]),
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, yticklabelrotation=π/2,
+            xminorticks=[1.], xminorticksvisible=true, xminorticksize=5,
+            xticksvisible=false, xticklabelpad=10, xgridvisible=false,
+            yminorticks=[0.], yminorticksvisible=true, yminorticksize=5, yticklabelalign=(:center, :center),
+            yticksvisible=false, yticklabelpad=40, ygridvisible=false,
+            limits=(0., 2., minimum(tanh.(dw)), maximum(tanh.(dw))))
+    #
+    markers_meta = [:utriangle, :circle, :dtriangle]
+    for k in eachindex(y_est)
+        lines!(ax_meta, I, tanh.(dw[:, k]), color=color_per_dw.(dw[:, k]), linewidth=linewidth)
+        scatter!(ax_meta, I[1:30:end], tanh.(dw[1:30:end, k]), color=color_per_dw.(dw[1:30:end, k]),
+                marker=markers_meta[k], markersize=markersize)
+    end
+    hlines!(ax_meta, 0., linestyle=(:dash, 10), color=:black, linewidth=linewidth)
+    vlines!(ax_meta, θ, linestyle=(:dot, 5), color=:gray, linewidth=linewidth)
+    #
+    Legend(g_meta[1, 1],
+        [MarkerElement(marker=m, markersize=markersize, color=:darkgray) for m in markers_meta],
+        [L"\text{upscaling}", L"\text{steady-state}", L"\text{downscaling}"],
+        orientation=:horizontal, framevisible=false,
+        valign=.95, halign=.05,
+        labelsize=legendlabelsize, titlesize=legendlabelsize,
+        patchsize=(linewidth*8, linewidth*8), nbanks=3,
+        tellheight=false, tellwidth=false)
+    #
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("supp_meta.png")), fig)
+end
+
+function makeSuppl_pruneDist()
+    fig = Figure(size=(1080, 1080), figure_padding=50)
+
+    g_dist = fig[1, 1] = GridLayout()
+
+    # Define text size parameters
+    labelsize = 42
+    ticklabelsize = 28
+    legendlabelsize = 38
+
+    # Define style parameters
+    markersize = 18
+    linewidth = 4
+
+    ###############################################
+    ### S.a. Load data and locate the lesion
+    ###############################################
+    Ne = 10_000                                     # Excitatory inputs
+    lay = [1:(Ne÷3), (Ne÷3 + 1):(2*(Ne÷3)), (2*(Ne÷3) + 1):Ne]   # OML, IML, DG
+    w_floor = 1e-7                                  # Below this a synapse counts as pruned
+    t_lesion_frac = 0.4                             # Lesion onset, as a fraction of the simulation
+    fracs = 0.:.1:1.                                # Pruned fractions shown, every 10%
+
+    data = joinpath(datadir(), "paper", "paper_lesion")
+    data_folder = joinpath(data, "prune_1000")
+
     sim_names = readdir(data_folder)
-    data_crit = wload(datadir(data_folder, sim_names[1]))
-    weights = data_crit["results/weights"][1:1000, end]
+    data_les = wload(datadir(data_folder, sim_names[1]))
 
-    ax_dist_top = Axis(g_dist[1, 1],
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    yticks=([650], [L"650"]), limits=(5e-9, 2., 600., 700.))
+    w_tr = data_les["trackers/weights"]
+    n_tr = size(w_tr, 2)
+    t_les = round(Int, t_lesion_frac * n_tr)
+    t_idx = [min(n_tr, round(Int, t_les + f * (n_tr - t_les))) for f in collect(fracs)]
+
+    w_ref = mean(filter(i -> i > w_floor, w_tr[1:Ne, t_les]))    # Pre-lesion mean, all layers
+
+    colors_lay = [colorgrad[4], colorgrad[7], colorgrad[9]]      # OML, IML, DG
+    lay_names = [L"\text{OML}", L"\text{IML}", L"\text{DG}"]
+
+    ###############################################
+    ### S.b. Distributions at successive pruned fractions
+    ###############################################
+    axes_dist = Axis[]
+    for l in 1:3
+        ax = Axis(g_dist[l, 1],
+                ylabel=L"\text{size (rel.)}", ylabelsize=labelsize, ylabelpadding=20,
+                xticks=(1:length(fracs), [L"%$(round(Int, 100f))" for f in fracs]),
+                xlabel=(l == 3) ? L"\text{targeted synapses pruned (\%)}" : "", xlabelsize=labelsize,
+                xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize)
+        #
+        xs = Float64[];  vals = Float64[]
+        for (p, k) in enumerate(t_idx)
+            v = filter(i -> i > 0., w_tr[lay[l], k]) ./ w_ref
+            append!(vals, v)
+            append!(xs, fill(Float64(p), length(v)))
+        end
+        # violin!(ax, xs, vals, color=(colors_lay[l], .5), width=0.7)
+        boxplot!(ax, xs, vals, color=(colors_lay[l], .5),
+                strokewidth=linewidth*.7, whiskerlinewidth=linewidth*.7,
+                medianlinewidth=linewidth*.7, width=0.6,
+                show_outliers=true, markersize=markersize*.25,
+                outliercolor=(colors_lay[l], .35))
+        #
+        text!(ax, length(fracs) + .4, 6., text=lay_names[l], align=(:right, :bottom), fontsize=legendlabelsize)
+        push!(axes_dist, ax)
+    end
     #
-    ax_dist = Axis(g_dist[2, 1], xlabel=L"\text{synaptic size (a.u.)}", xlabelsize=labelsize,
-                    ylabel=L"\text{# of synapses}", ylabelsize=labelsize, ylabelpadding=25,
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
-                    xticks=([0., 0.3, 0.6, 0.9, 1.2], [L"0", L"0.3", L"0.6", L"0.9", L"1.2"]),
-                    yticks=([0, 10, 20, 30], [L"0", L"10", L"20", L"30"]),
-                    limits=(0., 1.45, 0.01, 32.))
+    linkaxes!(axes_dist...)
+    for l in 1:2
+        hidexdecorations!(axes_dist[l], grid=false, ticks=false, label=true, ticklabels=true)
+    end
+    rowgap!(g_dist, 1, Relative(0.02))
+    rowgap!(g_dist, 2, Relative(0.02))
+
+    (!isdir(save_path)) && (mkpath(save_path))
+    save(joinpath(save_path, string("supp_pruneDist.png")), fig)
+end
+
+function makeSuppl_approx()
+    fig = Figure(size=(1080, 1200), figure_padding=50)
+
+    g_error = fig[1, 1] = GridLayout()
+
+    # Define text size parameters
+    labelsize = 42
+    ticklabelsize = 28
+    legendlabelsize = 38
+    subplotlabelsize = 70
+
+    # Define style parameters
+    colorbarsize = 25
+    linewidth = 4
+
+    ###############################################
+    ### S.a. Exact and approximate scaling timescale
+    ###############################################
+    f_exct(t, τ_s, τ_y, w_max) = (τ_s * w_max * t)/(τ_y * (exp(-t/τ_y) - 1) + t)
+    f_aprx(t, τ_s, τ_y, w_max) = (2 * τ_s * τ_y * w_max)/t + (2 * τ_s * w_max)/3
+    error(t, τ_s, τ_y, w_max) = f_exct(t, τ_s, τ_y, w_max) - f_aprx(t, τ_s, τ_y, w_max)
+
+    w_max = 2.                                      # Maximum resource pool
+    τ_s = 2.                                        # Example regulator timescale (h)
+    τ_y = 1.                                        # Example sensor timescale (h)
+    dt = .01
+    tspan = 0.:dt:16.1
+
+    error_measure = zeros(length(tspan))
+    for (tti, ttv) in enumerate(tspan[2:end])
+        error_measure[tti+1] = error(ttv, τ_s, τ_y, w_max)
+    end
+    error_measure[isnan.(error_measure)] .= 0
+
+    ax_laurent = Axis(g_error[2, 1:2],
+            xlabel=L"\text{time, } t \text{ (h)}", xlabelsize=labelsize,
+            ylabel=L"\tau_s \text{ (h)}", ylabelsize=labelsize,
+            xticks=([0, 3*τ_y, 5, 10, 15], [L"0", L"3\tau_y", L"5", L"10", L"15"]),
+            yticks=([5, 15], [L"5", L"15"]),
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize,
+            limits=(0., 16.1, 0.3, 20.3))
     #
+    lines!(ax_laurent, tspan, f_exct.(tspan, τ_s, τ_y, w_max), linewidth=linewidth, color=(colorgrad[6], 1.), label=L"\text{exact}")
+    lines!(ax_laurent, tspan, f_aprx.(tspan, τ_s, τ_y, w_max), linewidth=linewidth, color=(colorgrad[4], 1.), label=L"\text{approx}")
+    vlines!(ax_laurent, 3*τ_y, linewidth=linewidth, color=:gray, linestyle=:dash)
+    #
+    ax_laurent_error = Axis(g_error[2, 1:2],
+            ylabel=L"\text{error, }\epsilon \text{ (h)}", ylabelsize=labelsize, ylabelcolor=colorgrad[12],
+            yaxisposition=:right,
+            yticks=([0, .5, 1], [L"0", L"0.5", L"1"]), yticklabelcolor=colorgrad[12],
+            yticklabelsize=ticklabelsize, limits=(0., 16.1, 0., maximum(error_measure)))
+    #
+    lines!(ax_laurent_error, tspan, error_measure, linewidth=linewidth, linestyle=:dash, color=tspan, colormap=:coolwarm)
+    #
+    axislegend(ax_laurent, position=(.99, .9), framevisible=false, labelsize=legendlabelsize*.95,
+            patchsize=(linewidth*10, linewidth*10), orientation=:horizontal)
+    hidespines!(ax_laurent_error)
+    hidexdecorations!(ax_laurent_error)
+    hideydecorations!(ax_laurent_error, grid=true, ticks=false, label=false, ticklabels=false)
 
-    hidexdecorations!(ax_dist_top, grid=false)
-    ax_dist_top.bottomspinevisible=false; ax_dist.topspinevisible=false
-    linkxaxes!(ax_dist_top, ax_dist); rowgap!(g_dist, 10)
-    plt_angle = pi/8; linelength = 30
+    ###############################################
+    ### S.b. Error across both timescales and time
+    ###############################################
+    τ_s = 0.:.1:2.
+    τ_y = 0.:.1:2.
+    tspan = 0.:dt:10.
 
-    segments = lift(
-            @lift($(ax_dist_top.yaxis.attributes.endpoints)[1]),
-            @lift($(ax_dist.yaxis.attributes.endpoints)[2]),
-            @lift($(ax_dist_top.elements[:yoppositeline][1])[1]),
-            @lift($(ax_dist.elements[:yoppositeline][1])[2]),
-        ) do p1, p2, p3, p4
-        ps = Point2f[p1, p2, p3, p4]
-        
-        map(ps) do p
-            a = p + Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
-            b = p - Point2f(cos(plt_angle), sin(plt_angle)) * 0.5 * linelength
-            (a, b)
+    z_vals = zeros(length(tspan), length(τ_s), length(τ_y))
+    for (tyi, tyv) in enumerate(τ_y)
+        for (tsi, tsv) in enumerate(τ_s)
+            for (tti, ttv) in enumerate(tspan[2:end])
+                z_vals[tti+1, tsi, tyi] = f_exct.(ttv, tsv, tyv, w_max) .- f_aprx.(ttv, tsv, tyv, w_max)
+            end
         end
     end
 
-    linesegments!(fig.scene, segments, color=:black)
-
-    hist!(ax_dist, weights, color=(colorgrad[4], 1.), bins=200, strokewidth=3., strokecolor=(colorgrad[4], 1.))
-    arrows!(ax_dist, [Point2f(1.3, 16.)], [Point2f(1.38, 2.) - Point2f(1.3, 16.)],
-                    linewidth=linewidth*2., arrowsize=linewidth*7., color=:black, lengthscale=1)
+    ax_epsilon = Axis3(g_error[1, 1],
+            xlabel=L"\text{ time, } t \text{ (h)}", ylabel=L"\tau_\rho \text{ (h)}", zlabel=L"\tau_y \text{ (h)}",
+            ylabelrotation=(3.7/2)*π,
+            zlabelrotation=(1/2)*π,
+            xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, zticklabelsize=ticklabelsize,
+            xticks=([3, 6, 9], [L"3", L"6", L"9"]),
+            yticks=([0, 1, 1.9], [L"0", L"1", L"2"]),
+            zticks=([0, 1, 2], [L"0", L"1", L"2"]),
+            azimuth=-.77*π,
+            xlabelsize=labelsize, ylabelsize=labelsize, zlabelsize=labelsize,
+            xlabeloffset=60, ylabeloffset=60, zlabeloffset=80,
+            limits=(0, 10., 0., 2., 0., 2.))
     #
-    hist!(ax_dist_top, weights, color=(colorgrad[4], 1.), bins=200, strokewidth=3., strokecolor=(colorgrad[4], 1.))
-    ax_dist_inset = Axis(g_dist[2, 1], xlabel=L"\text{syn. size (log10)}", xlabelsize=labelsize*0.8,
-                    halign=0.75, valign=1.2, width=Relative(0.4), height=Relative(0.6),
-                    ylabel=L"\text{cdf}", ylabelsize=labelsize,
-                    xticks=([1e-8, 1e-4, 1.], [L"10^{-8}", L"10^{-4}", L"10^0"]),
-                    yticks=([0., 0.5, 1.], [L"0", L"0.5", L"1"]),
-                    xticklabelsize=ticklabelsize, yticklabelsize=ticklabelsize, xscale=log10,
-                    limits=(5e-9, 2., -0.01, 1.02))
+    pl = volume!(ax_epsilon, (minimum(tspan), maximum(tspan)), (minimum(τ_s), maximum(τ_s)), (minimum(τ_y), maximum(τ_y)),
+            z_vals, transparency=true, alpha=0.9, inspectable=true, absorption=.5, colormap=:coolwarm)
     #
-    ecdfplot!(ax_dist_inset, weights, color=(colorgrad[11], 1.), linewidth=linewidth)
+    Colorbar(g_error[1, 2], pl, label=L"\text{error, }\epsilon \text{ (h)}",
+            height=Relative(.6), labelsize=labelsize, labelrotation=.5*π,
+            ticks=([0, .5, 1], [L"0", L"0.5", L"1"]), ticklabelsize=ticklabelsize,
+            size=colorbarsize, ticklabelcolor=colorgrad[12], labelcolor=colorgrad[12])
+    #
+    rowgap!(g_error, 1, Relative(0.1))
 
-    rowsize!(g_dist, 1, Relative(0.08))
+    ###########################################################################
+    # Add subplot labels
+    Label(g_error[1, 1, TopLeft()], L"\textbf{a}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 20, 5, 0),
+        halign=:right)
+    #
+    Label(g_error[2, 1, TopLeft()], L"\textbf{b}",
+        fontsize=subplotlabelsize,
+        font=:bold,
+        padding=(0, 20, 5, 0),
+        halign=:right)
+    #
 
     (!isdir(save_path)) && (mkpath(save_path))
-    save(joinpath(save_path, string("supp_fig_4.png")), fig)
-    # img = GLMakie.colorbuffer(fig.scene)
-    # save(joinpath(save_path, string("supp_fig_4.tiff")), img)
+    save(joinpath(save_path, string("supp_approx.png")), fig)
 end
