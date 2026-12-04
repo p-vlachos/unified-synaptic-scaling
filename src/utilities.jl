@@ -75,8 +75,9 @@ function binRates(spikeTimes::Vector{Float64}, interval::AbstractVector; window:
     Nbins::Int64 = length(bins) - 1
     rates::Vector{Float64} = zeros(Nbins)
     indx::Int64 = 0.    # Auxiliary variable
+    t_last::Float64 = bins[end]   # Last spike time
     # Compute spike count per bin
-    for ss in filter(i->(t_start<i<t_end), spikeTimes)
+    for ss in filter(i->(t_start<i<t_last), spikeTimes)
         indx = floor(Int, (ss-t_start)/binsize) + 1  # Find the bin index
         rates[indx] += 1
     end
@@ -142,14 +143,14 @@ function top_mass_fraction(data::Vector{Float64}; fraction::Float64=0.01)
     return top_mass, (threshold_index/length(data))
 end
 
-function compareECDFs(data::Vector{Float64}; μ::Float64=1.8, σ2::Float64=0.0877, tail_quantile::Float64=.95)
+function compareECDFs(data::Vector{Float64}; μ::Float64=1.8, σ2_log10::Float64=0.0877, tail_quantile::Float64=.95)
     # Compute the Wasserstein 1 and 2 distances
     # between data and an experimentally observed distribution (from Loewenstein)
     # Scale the distributions to have equal means
-    mu_data::Float64 = mean(data)
-
-    μ_x::Float64 = exp(μ + σ2/2)    # mean in log space
-    q_vals::Vector{Float64} = rand(LogNormal(μ + log(mu_data / μ_x), sqrt(σ2)), length(data))
+    σ2::Float64 = σ2_log10 * log(10)^2
+    data = data ./ mean(data)
+    # Unit-mean log-normal: E[X] = exp(μ + σ²/2) = 1  ⟹  μ = -σ²/2
+    q_vals::Vector{Float64} = rand(LogNormal(-σ2/2, sqrt(σ2)), length(data))
     
     # Sort samples
     data = sort(data)
@@ -164,5 +165,5 @@ function compareECDFs(data::Vector{Float64}; μ::Float64=1.8, σ2::Float64=0.087
     Fdata = quantile(data, q_grid)
     Fq = quantile(q_vals, q_grid)
     
-    return mean(abs.(Fdata .- Fq)),  sqrt(mean((Fdata .- Fq).^2) * (1-tail_quantile))
+    return mean(abs.(Fdata .- Fq)),  sqrt(mean((Fdata .- Fq).^2))
 end

@@ -1,5 +1,5 @@
 function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
-    
+
     @unpack dt, n_spikes_rec, plasticity, normalization, scaling = SimulationParameters()
     @unpack track_weights, track_scaleTrace = TrackerOptions()
     @unpack vleak_e, vreset_e, vth0_e, tau_m, tau_refrac = NeuronalParameters()
@@ -8,10 +8,16 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     @unpack compartments = ScalingParameters()
 
     @unpack T, random_seed, input_mode = paramDict
-    
+
     @assert (input_mode in ["control", "block", "lesion", "stimulation"]) string("Input mode ", input_mode, " not implemented")
-    
+
     (plasticity) && (@unpack A_ltp, A_ltd, tau_ltp, tau_ltd = PlasticityParameters())
+
+    scale_flag_stim::Bool = false
+    if !scaling && (input_mode == "stimulation")
+        scaling = true
+        scale_flag_stim = true
+    end
 
     # Normalization
     if normalization
@@ -22,7 +28,8 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     # Synaptic Scaling
     if scaling || track_scaleTrace
         @unpack tar_scale, tau_sensor = ScalingParameters()
-        (scaling) && (@unpack tau_effector, wtar_max_sc = ScalingParameters())
+        (scaling) && (@unpack wtar_max_sc = ScalingParameters())
+        tau_effector = ((2.23) / ((tau_sensor / 3_600_000.) + 0.96)) * 3_600_000.
     end
 
     # Initialization
@@ -38,7 +45,7 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     forwardInputsI::Float64 = 0.                            # Summed I weights of input spikes
     ge::Float64 = 0.                                        # Excitatory input conductances
     gi::Float64 = 0.                                        # Inhibitory input conductances
-    
+
     # Auxiliary variables
     t::Float64 = 0.
     temp::Float64 = 0.
@@ -58,46 +65,53 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     end
 
     # Calculate normalization parameters
+    n_first::Int64 = 2                                  # Synapses in the smallest compartment
+    skew::Float64 = 2.                                  # Growth exponent of the compartment sizes
+    n_layers::Int64 = 3                                 # OML, IML, DG
+    layer_bounds::Matrix{Int64} = zeros(2, n_layers)    # First/last synapse index of each layer
+    if normalization || plasticity
+        bounds::Matrix{Int64} = zeros(2, compartments)
+        comp_off::Int64 = 0                             # Compartments assigned so far
+        syn_off::Int64 = 0                              # Synapses assigned so far
+        for lay in 1:n_layers
+            layer_bounds[1, lay] = syn_off + 1
+            layer_bounds[2, lay] = (lay == n_layers) ? Ne : syn_off + Ne ÷ n_layers
+            syn_off = layer_bounds[2, lay]
+        end
+        if compartments >= n_layers
+            # One ramp per layer, so the three layers have matched size distributions
+            for lay in 1:n_layers
+                nc_l = (lay == n_layers) ? (compartments - comp_off) : (compartments ÷ n_layers)
+                off = layer_bounds[1, lay] - 1
+                ne_l = layer_bounds[2, lay] - off
+                rem_syn = ne_l - n_first * nc_l
+                @assert rem_syn >= 0 "Ne too small for $(nc_l) compartments of $(n_first) in layer $(lay)"
+                for cl in 1:nc_l
+                    bounds[1, comp_off + cl] = off + n_first * (cl - 1) + round(Int, rem_syn * ((cl - 1) / nc_l)^skew) + 1
+                    bounds[2, comp_off + cl] = off + n_first * cl + round(Int, rem_syn * (cl / nc_l)^skew)
+                end
+                comp_off += nc_l
+            end
+        else
+            # Too few compartments to split by layer: one ramp over all synapses
+            rem_syn = Ne - n_first * compartments
+            @assert rem_syn >= 0 "Ne too small for $(compartments) compartments of $(n_first)"
+            for comp in 1:compartments
+                bounds[1, comp] = n_first * (comp - 1) + round(Int, rem_syn * ((comp - 1) / compartments)^skew) + 1
+                bounds[2, comp] = n_first * comp + round(Int, rem_syn * (comp / compartments)^skew)
+            end
+        end
+        @assert bounds[1, 1] == 1 && bounds[2, compartments] == Ne "compartments do not cover all synapses"
+    end
     if normalization
         weights_sum::Float64 = 0.
         weights_target::Float64 = 0.
-        n_first::Int64 = 2                                  # Synapses in the smallest compartment
-        skew::Float64 = 2.                                  # Growth exponent of the compartment sizes
-        n_layers::Int64 = 3                                 # OML, IML, DG
-        layer_bounds::Matrix{Int64} = zeros(2, n_layers)    # First/last synapse index of each layer
-        if normalization || plasticity
-            bounds::Matrix{Int64} = zeros(2, compartments)
-            comp_off::Int64 = 0                             # Compartments assigned so far
-            syn_off::Int64 = 0                              # Synapses assigned so far
-            for lay in 1:n_layers
-                layer_bounds[1, lay] = syn_off + 1
-                layer_bounds[2, lay] = (lay == n_layers) ? Ne : syn_off + Ne ÷ n_layers
-                syn_off = layer_bounds[2, lay]
+        weights_target_comp::Vector{Float64} = zeros(compartments)
+        alpha_sc::Vector{Float64} = zeros(compartments)
+        for comp in 1:compartments
+            for cc in bounds[1, comp]:bounds[2, comp]
+                weights_target_comp[comp] += weights[cc]
             end
-            if compartments >= n_layers
-                # One ramp per layer, so the three layers have matched size distributions
-                for lay in 1:n_layers
-                    nc_l = (lay == n_layers) ? (compartments - comp_off) : (compartments ÷ n_layers)
-                    off = layer_bounds[1, lay] - 1
-                    ne_l = layer_bounds[2, lay] - off
-                    rem_syn = ne_l - n_first * nc_l
-                    @assert rem_syn >= 0 "Ne too small for $(nc_l) compartments of $(n_first) in layer $(lay)"
-                    for cl in 1:nc_l
-                        bounds[1, comp_off + cl] = off + n_first * (cl - 1) + round(Int, rem_syn * ((cl - 1) / nc_l)^skew) + 1
-                        bounds[2, comp_off + cl] = off + n_first * cl + round(Int, rem_syn * (cl / nc_l)^skew)
-                    end
-                    comp_off += nc_l
-                end
-            else
-                # Too few compartments to split by layer: one ramp over all synapses
-                rem_syn = Ne - n_first * compartments
-                @assert rem_syn >= 0 "Ne too small for $(compartments) compartments of $(n_first)"
-                for comp in 1:compartments
-                    bounds[1, comp] = n_first * (comp - 1) + round(Int, rem_syn * ((comp - 1) / compartments)^skew) + 1
-                    bounds[2, comp] = n_first * comp + round(Int, rem_syn * (comp / compartments)^skew)
-                end
-            end
-            @assert bounds[1, 1] == 1 && bounds[2, compartments] == Ne "compartments do not cover all synapses"
         end
         weights_target = sum(weights_target_comp)
         for comp in 1:compartments
@@ -106,7 +120,7 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     end
 
     if scaling || track_scaleTrace
-        if scaling
+        if scaling && normalization
             w_tar_max::Float64 = weights_target * wtar_max_sc
         end
         tar_scale = copy(tar_scale) * tau_sensor
@@ -136,10 +150,15 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
     end
     nextx::Vector{Float64} = rand(expdist, Ncells) ./ rex
 
+    t_plasticity::Int64 = round(Int, Nsteps * .1)
+    t_block::Int64 = round(Int, Nsteps * .25)
+    t_lesion::Int64 = round(Int, Nsteps * .4)
+    t_stim_start::Int64 = round(Int, Nsteps * .5)
+    t_stim_end::Int64 = round(Int, Nsteps * .75)
+
     is_lesioned::Vector{Bool} = falses(Ne)              # Fast membership test
     prune_idx::Vector{Int64} = zeros(Int, Ne)           # Position of each synapse within list_pruned
     lesion_flag::Bool = false
-    t_lesion::Int64 = round(Int, Nsteps * .4)
     if input_mode == "lesion"
         n_lesion::Int64 = round(Int, (layer_bounds[2, 1] - layer_bounds[1, 1] + 1) / 3)   # One third of OML inputs
         list_pruned::Vector{Int64} = shuffle(layer_bounds[1, 1]:layer_bounds[2, 1])[1:n_lesion]
@@ -173,18 +192,12 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
         plast_flag = true
     end
 
-    t_plasticity::Int64 = round(Int, Nsteps * .1)
-    t_stim_start::Int64 = round(Int, Nsteps * .5)
-    t_stim_end::Int64 = round(Int, Nsteps * .55)
-    t_lesion::Int64 = round(Int, Nsteps * .4)
-    t_block::Int64 = round(Int, Nsteps * .25)
-
     # Main simulation loop
     @info "Running simulation with normalization=$(normalization), scaling=$(scaling), compartments=$(compartments)"
     @inbounds for tt in 1:Nsteps
         t = tt * dt
 
-        # --- Manipulations --- uncomment the ones you want to apply
+        # --- Manipulations ---
         if plast_flag && tt == t_plasticity
             # Allow weights to stabilize before switching plasticity on
             @info "Plasticity activated."
@@ -196,18 +209,13 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
         if input_mode == "block" && (tt == t_block)
             @info "TTX induced!"
             block_flag = true
-        end
-
-        if tt == t_block
             normalization = true
             scaling = true
-            tar_scale = trace_scale 
+            tar_scale = trace_scale
             # Calculate normalization parameters
             if normalization
-                temp = floor(Int, Ne / compartments)
+                weights_target_comp .= 0.
                 for comp in 1:compartments
-                    bounds[1, comp] = (temp*(comp - 1)) + 1
-                    (comp == compartments) ? (bounds[2, comp] = Ne) : (bounds[2, comp] = temp * comp)
                     for cc in bounds[1, comp]:bounds[2, comp]
                         weights_target_comp[comp] += weights[cc]
                     end
@@ -223,10 +231,15 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
         if input_mode ==  "stimulation"
             if tt == t_stim_start
                 @info "Stimulation activated."
-                rex[1:round(Int, Ne*.25)] .*= 10.
+                rex[1:round(Int, Ne*.25)] ./= 5.
+                if scale_flag_stim
+                    @info "De-activating scaling after reaching steady-state"
+                    scaling = false
+                end
             elseif tt == t_stim_end
                 @info "Stimulation de-activated."
-                rex[1:round(Int, Ne*.25)] ./= 10.
+                rex[1:round(Int, Ne*.25)] .*= 5.
+                plasticity = false
             end
         end
 
@@ -246,7 +259,7 @@ function simSingleNeuron(paramDict::Dict; weights_old=nothing, rex_old=nothing)
             trace_scale -= dt * trace_scale / tau_sensor
             if scaling
                 if normalization
-                    weights_target += dt * (1. - (weights_target / w_tar_max)) * (1. - trace_scale / tar_scale) / tau_effector
+                    weights_target = max(weights_target + dt * (1. - (weights_target / w_tar_max)) * (1. - trace_scale / tar_scale) / tau_effector, 1e-5)
                     @simd for comp = 1:compartments
                         weights_target_comp[comp] = alpha_sc[comp] * weights_target
                     end

@@ -51,12 +51,12 @@ end
 
 # Don't touch (works for uniform firing rates)!
 @with_kw struct InputParameters
-    Ne::Int64 = 1_000               # Number of E input neurons
+    Ne::Int64 = 10_000              # Number of E input neurons
     Ni::Int64 = round(Int, Ne/4)    # Number of I input neurons
     erex::Float64 = .003            # Mean rate of external E inputs (kHz; Hromadka, 2008)
     irex::Float64 = .005            # Mean rate of external I inputs (kHz)
     σ2rx::Float64 = 1.04            # Variance of the log of firing rate (E & I)
-    j_e::Float64 = .05              # Initial mean E input strength (pF)
+    j_e::Float64 = .0065            # Initial mean E input strength (pF)
     j_i::Float64 = j_e *.9          # Initial mean I input strength (pF)
 end
 
