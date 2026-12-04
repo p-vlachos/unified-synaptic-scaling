@@ -2,10 +2,9 @@
 
 Code for the article:
 
-> Vlachos, [first name] and Triesch, J. *Local competition and global regulation of synaptic resources as a unified framework for synaptic scaling.* Communications Biology (2027).
+> Vlachos, P. E. and Triesch, J. *Local competition and global regulation of synaptic resources as a unified framework for synaptic scaling.* Communications Biology (2027).
 
-- Archived code (this version): https://doi.org/10.5281/zenodo.[CODE DOI]
-- Data and source data for all figures: https://doi.org/10.5281/zenodo.[DATA v2 DOI]
+- Data and source data for all figures: https://doi.org/10.5281/zenodo.23210533
 
 ## Installation
 
@@ -41,7 +40,7 @@ The exact versions of all packages are recorded in `Manifest.toml`.
 ## Data
 
 The simulation results are too large for the git history. Download them from Zenodo
-(https://doi.org/10.5281/zenodo.[DATA v2 DOI]) and unpack them into the `data/` folder
+(https://doi.org/10.5281/zenodo.23210533) and unpack them into the `data/` folder
 of this project, so that the folder structure is:
 
 ```
@@ -50,8 +49,7 @@ data/
     ├── paper_tauy_grid_search_controls/
     ├── paper_tauy_grid_search_onlyscale/
     ├── paper_stimulation/
-    ├── paper_stimulation_noscale/
-    └── [other simulation folders]
+    └── paper_stimulation_noscale/
 ```
 
 DrWatson's `datadir()` then finds the files without any change to the scripts.
@@ -92,4 +90,4 @@ If you use this code, please cite the article above and the archived code:
 
 > Vlachos, P. E. and Triesch, J. (2026). Code for: Local competition and global
 > regulation of synaptic resources as a unified framework for synaptic scaling (v1.0.0).
-> Zenodo. https://doi.org/10.5281/zenodo.[CODE DOI]
+> Zenodo. https://doi.org/10.5281/zenodo.24839175
